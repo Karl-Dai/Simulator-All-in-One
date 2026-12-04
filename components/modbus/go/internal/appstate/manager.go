@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/Karl-Dai/ModbusSim/go/internal/logcol"
+	"github.com/Karl-Dai/ModbusSim/go/internal/register"
 	"github.com/Karl-Dai/ModbusSim/go/internal/slave"
 )
 
@@ -264,6 +265,20 @@ type DeviceInfo struct {
 	SlaveID       uint8
 	Name          string
 	RegisterCount int
+	AddressCounts map[string]int
+}
+
+func describeDevice(device *slave.Device) DeviceInfo {
+	info := DeviceInfo{
+		SlaveID: device.SlaveID, Name: device.Name, RegisterCount: len(device.RegisterDefs),
+		AddressCounts: make(map[string]int, 4),
+	}
+	for _, def := range device.RegisterDefs {
+		if start, end, ok := register.OccupiedRange(def); ok {
+			info.AddressCounts[string(def.RegisterType)] += int(end) - int(start) + 1
+		}
+	}
+	return info
 }
 
 // AddDeviceRequest configures initial points and values for one new device.
@@ -292,11 +307,11 @@ func (m *Manager) AddDevice(req AddDeviceRequest) (DeviceInfo, error) {
 	if err != nil {
 		return DeviceInfo{}, err
 	}
-	count := len(device.RegisterDefs)
+	info := describeDevice(device)
 	if err := conn.server.AddDevice(device); err != nil {
 		return DeviceInfo{}, fmt.Errorf("failed to add device: %w", err)
 	}
-	return DeviceInfo{SlaveID: req.SlaveID, Name: req.Name, RegisterCount: count}, nil
+	return info, nil
 }
 
 // UpdateDeviceRequest renames a device, optionally moving it to a new slave ID.
@@ -319,14 +334,18 @@ func (m *Manager) UpdateDevice(req UpdateDeviceRequest) (DeviceInfo, error) {
 	if err != nil {
 		return DeviceInfo{}, err
 	}
-	count, err := conn.server.RenameDevice(req.OriginalSlaveID, req.SlaveID, req.Name)
+	_, err = conn.server.RenameDevice(req.OriginalSlaveID, req.SlaveID, req.Name)
 	if err != nil {
 		return DeviceInfo{}, err
 	}
 	if req.SlaveID != req.OriginalSlaveID {
 		conn.movePoints(req.OriginalSlaveID, req.SlaveID)
 	}
-	return DeviceInfo{SlaveID: req.SlaveID, Name: req.Name, RegisterCount: count}, nil
+	var info DeviceInfo
+	err = conn.server.ViewDevice(req.SlaveID, func(device *slave.Device) {
+		info = describeDevice(device)
+	})
+	return info, err
 }
 
 // RemoveDevice drops a device and everything configured on its points.
@@ -358,7 +377,7 @@ func (m *Manager) ListDevices(connectionID string) ([]DeviceInfo, error) {
 	for _, id := range ids {
 		var device DeviceInfo
 		if err := conn.server.ViewDevice(id, func(d *slave.Device) {
-			device = DeviceInfo{SlaveID: id, Name: d.Name, RegisterCount: len(d.RegisterDefs)}
+			device = describeDevice(d)
 		}); err == nil {
 			out = append(out, device)
 		}

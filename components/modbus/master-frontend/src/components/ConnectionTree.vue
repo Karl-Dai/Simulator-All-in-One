@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, inject, watch, onMounted, onUnmounted, type Ref } from 'vue'
 import * as App from '../../wailsjs/go/main/App'
-import { useI18n, showAlert } from 'shared-frontend'
+import { formatAddress, useI18n, showAlert, type AddrMode } from 'shared-frontend'
 import NewConnectionDialog from './NewConnectionDialog.vue'
 import NewScanGroupDialog from './NewScanGroupDialog.vue'
 import type { MasterConnectionInfo, ScanGroupInfo } from '../types'
@@ -15,11 +15,19 @@ const emit = defineEmits<{
 
 const treeRefreshKey = inject<Ref<number>>('treeRefreshKey')!
 const refreshTree = inject<() => void>('refreshTree')!
+const addrMode = inject('addrMode', ref<AddrMode>('dec'))
+
+interface TreeStation {
+  slaveId: number
+  groups: ScanGroupInfo[]
+  functions: { code: string; addressCount: number }[]
+}
 
 interface TreeConnection {
   info: MasterConnectionInfo
   expanded: boolean
   scanGroups: ScanGroupInfo[]
+  stations: TreeStation[]
 }
 
 const connections = ref<TreeConnection[]>([])
@@ -48,7 +56,9 @@ const contextMenu = ref<{ visible: boolean; x: number; y: number; type: 'connect
   visible: false, x: 0, y: 0, type: 'connection', connId: '', groupId: undefined
 })
 
+let treeLoadEpoch = 0
 async function loadTree() {
+  const epoch = ++treeLoadEpoch
   try {
     const conns = await App.ListConnections()
     const newTree: TreeConnection[] = []
@@ -59,9 +69,10 @@ async function loadTree() {
         info: conn,
         expanded: existing?.expanded ?? true,
         scanGroups: groups,
+        stations: stationsFromGroups(groups, conn.SlaveID),
       })
     }
-    connections.value = newTree
+    if (epoch === treeLoadEpoch) connections.value = newTree
   } catch (_e) {
     // Ignore errors on load
   }
@@ -179,6 +190,47 @@ function fcLabel(fn: string): string {
   }
   return map[fn] || fn
 }
+
+function countCoveredAddresses(groups: ScanGroupInfo[]): number {
+  const sorted = [...groups].sort((a, b) => a.StartAddress - b.StartAddress)
+  let count = 0
+  let coveredEnd = 0
+  for (const { StartAddress, Quantity } of sorted) {
+    const end = StartAddress + Quantity
+    count += Math.max(0, end - Math.max(coveredEnd, StartAddress))
+    coveredEnd = Math.max(coveredEnd, end)
+  }
+  return count
+}
+
+function stationsFromGroups(groups: ScanGroupInfo[], defaultSlaveId: number): TreeStation[] {
+  const bySlave = new Map<number, ScanGroupInfo[]>()
+  for (const group of groups) {
+    const id = group.SlaveID ?? defaultSlaveId
+    if (!bySlave.has(id)) bySlave.set(id, [])
+    bySlave.get(id)!.push(group)
+  }
+
+  return [...bySlave].sort(([a], [b]) => a - b).map(([slaveId, stationGroups]) => {
+    const byFunction = new Map<string, ScanGroupInfo[]>()
+    for (const group of stationGroups) {
+      const code = fcLabel(group.Function)
+      if (!byFunction.has(code)) byFunction.set(code, [])
+      byFunction.get(code)!.push(group)
+    }
+    const functions = [...byFunction.keys()].sort().map(code => ({
+      code,
+      addressCount: countCoveredAddresses(byFunction.get(code)!),
+    }))
+    return { slaveId, groups: stationGroups, functions }
+  })
+}
+
+function scanRange(group: ScanGroupInfo): string {
+  const start = formatAddress(group.StartAddress, addrMode.value)
+  if (group.Quantity <= 1) return start
+  return `${start}–${formatAddress(group.StartAddress + group.Quantity - 1, addrMode.value)}`
+}
 </script>
 
 <template>
@@ -204,18 +256,28 @@ function fcLabel(fn: string): string {
         <span class="node-slave">ID:{{ conn.info.SlaveID }}</span>
       </div>
 
-      <!-- Scan group children -->
       <div v-if="conn.expanded" class="tree-children">
-        <div
-          v-for="group in conn.scanGroups"
-          :key="group.ID"
-          :class="['tree-node', 'tree-child', { selected: selectedNodeId === `${conn.info.ID}:${group.ID}` }]"
-          role="button" tabindex="0" @click="selectScanGroup(conn, group)" @keydown.enter.prevent="selectScanGroup(conn, group)" @keydown.space.prevent="selectScanGroup(conn, group)"
-          @contextmenu="showContextMenu($event, 'scan_group', conn.info.ID, group.ID)"
-        >
-          <span :class="['poll-indicator', { active: group.IsPolling }]"></span>
-          <span class="node-label">{{ group.Name }}</span>
-          <span class="node-meta">{{ t('dialog.slaveId') }}:{{ group.SlaveID ?? conn.info.SlaveID }} · {{ fcLabel(group.Function) }} {{ group.StartAddress }}x{{ group.Quantity }}</span>
+        <div v-for="station in conn.stations" :key="station.slaveId" class="tree-station">
+          <div class="station-summary">
+            <div class="station-label">{{ t('station.defaultName', { id: station.slaveId }) }}</div>
+            <div class="function-counts">
+              <span v-for="fn in station.functions" :key="fn.code" class="function-count"
+                :title="t('connectionTree.scanAddressCount', { count: fn.addressCount })">
+                {{ fn.code }} <strong>{{ fn.addressCount }}</strong>
+              </span>
+            </div>
+          </div>
+          <div
+            v-for="group in station.groups"
+            :key="group.ID"
+            :class="['tree-node', 'tree-child', { selected: selectedNodeId === `${conn.info.ID}:${group.ID}` }]"
+            role="button" tabindex="0" @click="selectScanGroup(conn, group)" @keydown.enter.prevent="selectScanGroup(conn, group)" @keydown.space.prevent="selectScanGroup(conn, group)"
+            @contextmenu="showContextMenu($event, 'scan_group', conn.info.ID, group.ID)"
+          >
+            <span :class="['poll-indicator', { active: group.IsPolling }]"></span>
+            <span class="node-label" :title="group.Name">{{ group.Name }}</span>
+            <span class="node-meta" :title="t('table.quantity') + ' ' + group.Quantity">{{ fcLabel(group.Function) }} {{ scanRange(group) }}</span>
+          </div>
         </div>
       </div>
     </div>
@@ -292,6 +354,34 @@ function fcLabel(fn: string): string {
   padding-left: 28px;
 }
 
+.station-summary {
+  padding: 6px 12px 3px 24px;
+}
+
+.station-label {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.function-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.function-count {
+  padding: 1px 4px;
+  border: 1px solid var(--c-surface1);
+  border-radius: 4px;
+  color: var(--c-subtext0);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.function-count strong {
+  color: var(--c-text);
+}
+
 .node-expand {
   font-size: 8px;
   width: 12px;
@@ -348,6 +438,7 @@ function fcLabel(fn: string): string {
   font-size: 10px;
   color: var(--c-subtext0);
   font-family: monospace;
+  white-space: nowrap;
 }
 
 /* Context Menu */

@@ -16,7 +16,7 @@ const vFocus: Directive<HTMLInputElement> = {
 const selectedConnectionId = inject<Ref<string | null>>('selectedConnectionId')!
 const selectedScanGroup = inject<Ref<ScanGroupInfo | null>>('selectedScanGroup')!
 const selectedRegisters = inject<Ref<RegisterValueDto[]>>('selectedRegisters')!
-const addrMode = inject<Ref<'hex' | 'dec'>>('addrMode', ref('hex') as Ref<'hex' | 'dec'>)
+const addrMode = inject('addrMode', ref<'hex' | 'dec'>('dec'))
 const refreshData = inject<() => void>('refreshData', () => {})
 const writing = ref(false)
 const writeStatus = ref('')

@@ -33,7 +33,7 @@ const connectionStatus = computed(() => {
 const selectedScanGroup = ref<ScanGroupInfo | null>(null)
 const selectedRegisters = ref<RegisterValueDto[]>([])
 const logExpanded = ref(false)
-const addrMode = ref<'hex' | 'dec'>('hex')
+const addrMode = ref<'hex' | 'dec'>('dec')
 
 // Provide shared state to children
 provide('selectedConnectionId', selectedConnectionId)

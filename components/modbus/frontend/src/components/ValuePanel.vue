@@ -22,7 +22,7 @@ interface SelectedReg {
 const selectedConnectionId = inject<Ref<string | null>>('selectedConnectionId')!
 const selectedSlaveId = inject<Ref<number | null>>('selectedSlaveId')!
 const selectedRegister = inject<Ref<SelectedReg[]>>('selectedRegister')!
-const addrMode = inject<Ref<'hex' | 'dec'>>('addrMode', ref('hex') as any)
+const addrMode = inject('addrMode', ref<'hex' | 'dec'>('dec'))
 const refreshRegisters = inject<() => void>('refreshRegisters')!
 
 const hasSelection = computed(() => selectedRegister.value.length > 0)

@@ -3,13 +3,15 @@ package appstate
 import (
 	"bytes"
 	"fmt"
-	"github.com/Karl-Dai/ModbusSim/go/internal/mbap"
-	"github.com/Karl-Dai/ModbusSim/go/internal/register"
+	"maps"
 	"math"
 	"net"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/Karl-Dai/ModbusSim/go/internal/mbap"
+	"github.com/Karl-Dai/ModbusSim/go/internal/register"
 )
 
 func TestExplicitRegisterRangesWireAndProject(t *testing.T) {
@@ -30,6 +32,11 @@ func TestExplicitRegisterRangesWireAndProject(t *testing.T) {
 	defs, err := m.ListRegisters(info.ID, 1, "")
 	if err != nil || len(defs) != 39 {
 		t.Fatalf("definitions: %d %v", len(defs), err)
+	}
+	devices, err := m.ListDevices(info.ID)
+	wantCounts := map[string]int{"coil": 16, "discrete_input": 2, "holding_register": 30, "input_register": 2}
+	if err != nil || len(devices) != 1 || !maps.Equal(devices[0].AddressCounts, wantCounts) {
+		t.Fatalf("address counts: %+v, %v", devices, err)
 	}
 	if err = m.StartConnection(info.ID); err != nil {
 		t.Fatal(err)
@@ -79,7 +86,7 @@ func TestExplicitRegisterRangesWireAndProject(t *testing.T) {
 		t.Fatalf("saved value: %+v %v", value, err)
 	}
 	empty, err := m.AddDevice(AddDeviceRequest{ConnectionID: info.ID, SlaveID: 2, InitMode: "zero", RegisterRanges: []RegisterRange{}})
-	if err != nil || empty.RegisterCount != 0 {
+	if err != nil || empty.RegisterCount != 0 || len(empty.AddressCounts) != 0 {
 		t.Fatalf("empty device: %+v %v", empty, err)
 	}
 	newEmpty, err := m.CreateConnection(CreateConnectionRequest{Transport: tcpTransport(freePort(t)), SlaveID: 1, InitMode: "random", RegisterRanges: []RegisterRange{}})

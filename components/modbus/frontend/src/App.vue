@@ -6,7 +6,7 @@ import ConnectionTree from './components/ConnectionTree.vue'
 import RegisterTable from './components/RegisterTable.vue'
 import ValuePanel from './components/ValuePanel.vue'
 import LogPanel from './components/LogPanel.vue'
-import { AppDialog, Splitter, useI18n } from 'shared-frontend'
+import { AppDialog, Splitter, useI18n, type AddrMode } from 'shared-frontend'
 
 const { t } = useI18n()
 const tableRef = ref<InstanceType<typeof RegisterTable> | null>(null)
@@ -55,6 +55,7 @@ const selectedSlaveId = ref<number | null>(null)
 const selectedRegisterType = ref<string | null>(null)
 const selectedRegister = ref<{ Address: number; RegisterType: string; Value: number }[]>([])
 const logExpanded = ref(false)
+const addrMode = ref<AddrMode>('dec')
 
 // Provide shared state to children
 provide('selectedConnectionId', selectedConnectionId)
@@ -62,6 +63,7 @@ provide('selectedConnectionState', selectedConnectionState)
 provide('selectedSlaveId', selectedSlaveId)
 provide('selectedRegisterType', selectedRegisterType)
 provide('selectedRegister', selectedRegister)
+provide('addrMode', addrMode)
 
 // Tree refresh trigger
 const treeRefreshKey = ref(0)

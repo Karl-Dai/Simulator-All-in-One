@@ -564,6 +564,8 @@ const messages: Messages = {
     fc16: 'FC16',
   },
   connectionTree: {
+    addressCount: '{count} configured addresses',
+    scanAddressCount: '{count} unique addresses in configured scan groups',
     coilDesc: 'Coil (read/write, 1-bit, FC 01/05/15)',
     discreteInputDesc: 'Discrete Input (read-only, 1-bit, FC 02)',
     inputRegisterDesc: 'Input Register (read-only, 16-bit, FC 04)',

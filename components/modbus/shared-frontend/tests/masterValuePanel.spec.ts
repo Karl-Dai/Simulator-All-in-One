@@ -113,7 +113,7 @@ describe('word order and scan-group write target', () => {
 
   it('uses the scan-group target for coil toggles', async () => {
     panel([register(0, true)], scanGroup({ Function: 'read_coils' }))
-    await wrapper.get('button[aria-label="Set 0x0000 to ON"]').trigger('click')
+    await wrapper.get('button[aria-label="Set 0 to ON"]').trigger('click')
     expect(writeMock).toHaveBeenCalledExactlyOnceWith('WriteSingleCoilSlave', 'connection-1', 2, 0, true)
     await flushPromises()
     expect(refreshData).toHaveBeenCalledOnce()
@@ -122,7 +122,7 @@ describe('word order and scan-group write target', () => {
 
   it('sends explicit OFF even if the cached value is already OFF', async () => {
     panel([register(0, true)], scanGroup({ Function: 'read_coils' }))
-    await wrapper.get('button[aria-label="Set 0x0000 to OFF"]').trigger('click')
+    await wrapper.get('button[aria-label="Set 0 to OFF"]').trigger('click')
     await flushPromises()
     expect(writeMock).toHaveBeenCalledExactlyOnceWith('WriteSingleCoilSlave', 'connection-1', 2, 0, false)
   })

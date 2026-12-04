@@ -567,6 +567,8 @@ const messages = {
     fc16: 'FC16',
   },
   connectionTree: {
+    addressCount: '已配置 {count} 个地址',
+    scanAddressCount: '扫描组共覆盖 {count} 个不同地址',
     coilDesc: '线圈 (读写, 1-bit, 功能码 01/05/15)',
     discreteInputDesc: '离散输入 (只读, 1-bit, 功能码 02)',
     inputRegisterDesc: '输入寄存器 (只读, 16-bit, 功能码 04)',

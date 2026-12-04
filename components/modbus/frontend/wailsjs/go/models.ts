@@ -35,6 +35,7 @@ export namespace appstate {
 	    SlaveID: number;
 	    Name: string;
 	    RegisterCount: number;
+	    AddressCounts: Record<string, number>;
 	}
 	export interface ImportRegistersRequest {
 	    ConnectionID: string;

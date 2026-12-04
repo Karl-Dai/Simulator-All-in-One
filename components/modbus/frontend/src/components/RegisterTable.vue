@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, inject, watch, computed, provide, shallowRef, onMounted, onUnmounted, type Ref } from 'vue'
+import { ref, inject, watch, computed, shallowRef, onMounted, onUnmounted, type Ref } from 'vue'
 import * as App from '../../wailsjs/go/main/App'
 import { useVirtualizer } from '@tanstack/vue-virtual'
 import { float32ToU16Pair, useI18n, useFcLabel, formatAddress, showAlert, showConfirm, showPrompt, type ByteOrder } from 'shared-frontend'
@@ -44,8 +44,8 @@ const editingCell = ref<{ Address: number; RegisterType: string } | null>(null)
 const editValue = ref('')
 const searchQuery = ref('')
 const contextMenu = ref({ show: false, x: 0, y: 0, reg: null as Register | null })
-const addrMode = ref<'hex' | 'dec'>('hex')
-provide('addrMode', addrMode)
+const addrMode = inject('addrMode', ref<'hex' | 'dec'>('dec'))
+const refreshTree = inject<() => void>('refreshTree', () => {})
 const showAddModal = ref(false)
 const showEditModal = ref(false)
 const editTarget = ref<Register | undefined>()
@@ -83,7 +83,9 @@ async function deleteSelected() {
         await App.RemoveRegister(connectionId, slaveId, reg.Address, reg.RegisterType); done++
       }
     } catch (e) { await showAlert(t('parity.partialResult', { n: done, total: rows.length }) + '\n' + String(e)) }
-    clearSelection(); await loadRegisters()
+    clearSelection()
+    refreshTree()
+    await loadRegisters()
   } finally { actionBusy.value = false }
 }
 async function writeSelected() {
@@ -319,6 +321,7 @@ function getDisplayValue(reg: Register, index: number): string {
 }
 
 function onRegisterSaved() {
+  refreshTree()
   registerRefreshKey.value++
 }
 
@@ -577,6 +580,7 @@ async function deleteRegister() {
       selectedRows.value = selectedRows.value.filter(r => !(r.Address === reg.Address && r.RegisterType === reg.RegisterType))
       emitSelection()
     }
+    refreshTree()
     await loadRegisters()
   } catch (e) {
     await showAlert(String(e))

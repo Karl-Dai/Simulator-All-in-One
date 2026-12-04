@@ -26,8 +26,8 @@ interface TreeDevice {
 const REGISTER_GROUPS = [
   { Type: 'coil', fc: 'FC01', labelKey: 'table.coil', descKey: 'connectionTree.coilDesc' as const },
   { Type: 'discrete_input', fc: 'FC02', labelKey: 'table.discreteInput', descKey: 'connectionTree.discreteInputDesc' as const },
-  { Type: 'input_register', fc: 'FC04', labelKey: 'table.inputRegister', descKey: 'connectionTree.inputRegisterDesc' as const },
   { Type: 'holding_register', fc: 'FC03', labelKey: 'table.holdingRegister', descKey: 'connectionTree.holdingRegisterDesc' as const },
+  { Type: 'input_register', fc: 'FC04', labelKey: 'table.inputRegister', descKey: 'connectionTree.inputRegisterDesc' as const },
 ]
 
 const helpTooltip = ref<{ Type: string; x: number; y: number } | null>(null)
@@ -310,6 +310,9 @@ async function ctxDeleteSlave() {
               role="button" tabindex="0" @click.stop="selectGroup(tc, td, group.Type)" @keydown.enter.prevent="selectGroup(tc, td, group.Type)" @keydown.space.prevent="selectGroup(tc, td, group.Type)"
             >
               <span class="node-label" :title="`${group.fc} ${t(group.labelKey)}`">{{ group.fc }} {{ t(group.labelKey) }}</span>
+              <span class="address-count" :title="t('connectionTree.addressCount', { count: td.device.AddressCounts?.[group.Type] ?? 0 })">
+                {{ td.device.AddressCounts?.[group.Type] ?? 0 }}
+              </span>
               <span class="help-icon" @mouseenter="showHelpTooltip($event, group.Type)" @mouseleave="hideHelpTooltip">?</span>
             </div>
           </template>
@@ -428,7 +431,21 @@ async function ctxDeleteSlave() {
 }
 
 .group-node {
-  padding-left: 44px;
+  padding-left: 24px;
+}
+
+.address-count {
+  margin-left: auto;
+  padding: 1px 6px;
+  border: 1px solid var(--c-surface1);
+  border-radius: 4px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.tree-node.selected .address-count {
+  border-color: currentColor;
 }
 
 .help-icon {
@@ -444,7 +461,6 @@ async function ctxDeleteSlave() {
   font-weight: 600;
   cursor: pointer;
   flex-shrink: 0;
-  margin-left: auto;
 }
 
 .help-icon:hover {

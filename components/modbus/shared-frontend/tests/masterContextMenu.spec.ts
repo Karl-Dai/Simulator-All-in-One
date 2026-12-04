@@ -4,6 +4,7 @@ import { ref } from 'vue'
 import { useI18n } from '../src/i18n'
 import ConnectionTree from '../../master-frontend/src/components/ConnectionTree.vue'
 import NewScanGroupDialog from '../../master-frontend/src/components/NewScanGroupDialog.vue'
+import type { ScanGroupInfo } from '../../master-frontend/src/types'
 import * as App from '../../master-frontend/wailsjs/go/main/App'
 
 vi.mock('../../master-frontend/wailsjs/go/main/App', () => ({
@@ -12,10 +13,10 @@ vi.mock('../../master-frontend/wailsjs/go/main/App', () => ({
 let wrapper: ReturnType<typeof mount> | undefined
 const group = { ID: 'g2', Name: 'second', Function: 'read_holding_registers', StartAddress: 0, Quantity: 5, IntervalMS: 1000, Enabled: true, IsPolling: true, SlaveID: 7 }
 afterEach(() => { wrapper?.unmount(); vi.resetAllMocks(); document.body.innerHTML = '' })
-async function tree(state = 'Disconnected') {
+async function tree(state = 'Disconnected', groups: ScanGroupInfo[] = [group]) {
  useI18n().setLocale('zh-CN')
  vi.mocked(App.ListConnections).mockResolvedValue(['c1', 'c2'].map(ID => ({ ID, State: state, TargetAddress: ID, Port: 502, SlaveID: 1, ScanGroupCount: 1 })))
- vi.mocked(App.ListScanGroups).mockResolvedValue([group])
+ vi.mocked(App.ListScanGroups).mockResolvedValue(groups)
  wrapper = mount(ConnectionTree, { attachTo: document.body, global: {
   provide: { treeRefreshKey: ref(0), refreshTree: vi.fn() },
   stubs: { NewConnectionDialog: { props: ['connectionId'], template: '<div data-test="edit-connection">{{ connectionId }}</div>' }, NewScanGroupDialog: { props: ['connectionId', 'group'], template: '<div data-test="edit-poll">{{ connectionId }} {{ group.ID }}</div>' } },
@@ -23,6 +24,21 @@ async function tree(state = 'Disconnected') {
  await flushPromises()
  return wrapper
 }
+it('counts unique scan addresses for each function and effective slave ID', async () => {
+ const w = await tree('Disconnected', [
+  { ...group, ID: 'default', SlaveID: undefined, StartAddress: 500, Quantity: 4 },
+  { ...group, ID: 'overlap', SlaveID: 1, StartAddress: 502, Quantity: 4 },
+  { ...group, ID: 'separate', SlaveID: 1, StartAddress: 510, Quantity: 2 },
+  { ...group, ID: 'input', SlaveID: 1, Function: 'read_input_registers', StartAddress: 500, Quantity: 2 },
+  { ...group, ID: 'other', SlaveID: 7, StartAddress: 500, Quantity: 1 },
+ ])
+ const stations = w.findAll('.tree-station')
+ expect(stations[0]!.get('.station-label').text()).toBe('从站 1')
+ expect(stations[0]!.findAll('.function-count').map(count => count.text())).toEqual(['FC03 8', 'FC04 2'])
+ expect(stations[1]!.get('.station-label').text()).toBe('从站 7')
+ expect(stations[1]!.get('.function-count').text()).toBe('FC03 1')
+ expect(stations[0]!.get('.node-meta').text()).toBe('FC03 500–503')
+})
 it('right click selects and edits the clicked connection, not the previous selection', async () => {
  const w = await tree()
  await w.findAll('.tree-node')[0]!.trigger('click')
