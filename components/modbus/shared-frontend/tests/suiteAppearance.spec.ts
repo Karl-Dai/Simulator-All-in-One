@@ -5,8 +5,8 @@ import { useI18n } from '../src/i18n'
 import { createSuiteAppearance, suiteAppearanceKey, type SuiteAppearance } from '../../master-frontend/src/suiteAppearance'
 import LangControl from '../src/components/LangToggle.vue'
 import App from '../../master-frontend/src/App.vue'
-import StatusBadge from '../../master-frontend/src/simlab-ui/components/StatusBadge.vue'
-import ErrorNotice from '../../master-frontend/src/simlab-ui/components/ErrorNotice.vue'
+import StatusBadge from 'simlab-ui/components/StatusBadge.vue'
+import ErrorNotice from 'simlab-ui/components/ErrorNotice.vue'
 import en from '../src/i18n/locales/en-US'
 import zh from '../src/i18n/locales/zh-CN'
 
@@ -33,7 +33,8 @@ afterEach(() => {
   session = null
   useI18n().setEffectiveLocale(null)
   vi.restoreAllMocks()
-  vi.unstubAllGlobals()
+  // Keep the setup localStorage stub: unstubAllGlobals would remove it
+  // and later beforeEach hooks would hit an undefined localStorage.
   vi.useRealTimers()
 })
 

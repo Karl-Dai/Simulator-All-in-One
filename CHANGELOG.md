@@ -2,7 +2,7 @@
 
 Notable changes are documented in English and Chinese, following Keep a Changelog.
 
-## [0.2.0] - 2026-12-09
+## [0.2.1] - 2026-12-09
 
 ### Highlights / 亮点
 
@@ -19,6 +19,11 @@ Notable changes are documented in English and Chinese, following Keep a Changelo
 ### Changed / 变更
 
 - Suite version is 0.2.0; the lock file references the two new component repositories and their patches. / 套件版本升到 0.2.0，锁文件引用两个新组件仓库及其补丁。
+
+### Fixed / 修复
+
+- Launcher static check failed on missing `wailsjs` bindings: the generated `frontend/wailsjs` tree is now committed (as the component frontends already do), so `npm run build` no longer depends on a local generate step. / 启动器静态检查因缺少 `wailsjs` 绑定失败：生成的 `frontend/wailsjs` 改为入库（与各组件前端一致），`npm run build` 不再依赖本地生成步骤。
+- Modbus shared-frontend `suiteAppearance.spec.ts` still imported the removed `src/simlab-ui` copies and lacked a localStorage mock: added the `simlab-ui` alias plus `tests/setup.ts`; 201 tests pass. / modbus 共享前端 `suiteAppearance.spec.ts` 仍导入已删除的 `src/simlab-ui` 副本且缺 localStorage mock：补 `simlab-ui` 别名与 `tests/setup.ts`，201 项测试通过。
 
 ### Tests / 测试
 
