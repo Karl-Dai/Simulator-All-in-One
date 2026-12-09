@@ -37,6 +37,10 @@ if [ "${1:-}" = --component ]; then
     pmu.sub) binary=pmusim-sub ;;
     opcua.master) binary=opcuamaster-app ;;
     opcua.server) binary=opcuaserver-app ;;
+    iec101.master) binary=iec101master-app ;;
+    iec101.slave) binary=iec101sim-app ;;
+    iec102.master) binary=iec102master-app ;;
+    iec102.slave) binary=iec102sim-app ;;
     *) echo 'Unknown simulator role' >&2; exit 2 ;;
   esac
   executable="$suite_dir/apps/$role/$binary"

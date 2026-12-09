@@ -80,7 +80,7 @@ Simulator All-in-One (**SAIO**, formerly SimLab Desktop) brings IEC 60870-5-101/
 
 ## Simulators
 
-Four protocols, paired roles, separate processes and windows. All bundled simulators share the SAIO version and are updated together. Upstream source versions and commits are retained only for diagnostics and reproducible builds.
+Six protocols, paired roles, separate processes and windows. All bundled simulators share the SAIO version and are updated together. Upstream source versions and commits are retained only for diagnostics and reproducible builds.
 
 | Protocol | Included applications | Roles |
 | --- | --- | --- |
@@ -170,7 +170,7 @@ Windows builds now produce `SAIO_<version>_windows-amd64-portable.exe`. Download
 
 **Windows prerequisite: Microsoft Edge WebView2 Runtime.** SAIO does not bundle or silently install this runtime. If it is missing or outdated, a native Windows prompt offers to open the [SimLab WebView2 download page](https://simlab.carldai.cloud/downloads/webview2/); canceling exits normally. Install the runtime once and reopen SAIO. For offline PCs, download the x64 offline installer on another computer and copy it across. The [official Microsoft download page](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) is also available.
 
-The portable package is built with `python scripts/suite.py package --platform windows --arch amd64`; it requires the locked Go toolchain and MinGW's GNU `windres.exe` on PATH. Native Windows CI already provides MinGW. WebView2 is hosted independently using the pinned download and SHA-256 in `packaging/windows/webview2.lock.json`. Previously published v0.1.4 installers are unchanged; subsequent release builds use the portable EXE.
+The portable package is built with `python scripts/suite.py package --platform windows --arch amd64`; it requires the locked Go toolchain and MinGW's GNU `windres.exe` on PATH. Native Windows CI already provides MinGW. WebView2 is hosted independently using the pinned download and SHA-256 in `packaging/windows/webview2.lock.json`. Legacy NSIS installers are no longer maintained; Windows releases only provide the portable EXE.
 
 ## Checks and CI
 
@@ -202,7 +202,7 @@ The public product name, About screens, repository and new executable/package na
 
 The launcher and all twelve suite roles automatically save configuration in one `saio.db` SQLite database under the existing `SimLab` user-data root (`SIMLAB_DATA_DIR` overrides it). Restored connections and services stay stopped. Existing auto-save files and WebView preferences migrate once and remain intact. Manual project copies use `.saioproj`; legacy project formats remain importable. Program caches and external certificate/replay files remain separate. See the [storage contract](storage/CONTRACT.md) and [validation results](storage/VALIDATION.md).
 
-Compatibility identities remain unchanged: the `SimLab` user-data directory, `SIMLAB_*` environment variables, `cloud.carldai.simlab*` bundle IDs and `simlab-suite` build feature. Existing projects, certificates, favorites and saved language choices keep their current locations. Portable Windows builds use a separate program cache and create no uninstall registry entries or Start Menu shortcuts. Legacy installer checks remain available for previously released packages.
+Compatibility identities remain unchanged: the `SimLab` user-data directory, `SIMLAB_*` environment variables, `cloud.carldai.simlab*` bundle IDs and `simlab-suite` build feature. Existing projects, certificates, favorites and saved language choices keep their current locations. Portable Windows builds use a separate program cache and create no uninstall registry entries or Start Menu shortcuts. Legacy NSIS installer scripts have been retired; Windows builds only ship the single-file portable EXE.
 
 Historical records and existing artifacts retain their original names. Original standalone simulator repositories are not modified by suite builds; exact upstream commits and suite patches are used in isolated component checkouts.
 

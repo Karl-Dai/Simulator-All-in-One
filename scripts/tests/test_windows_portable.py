@@ -1,5 +1,6 @@
 """Validate real portable payload inputs without executing a Windows binary."""
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -8,10 +9,15 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import windows_portable
+
+SPEC = importlib.util.spec_from_file_location("suite_portable_test", Path(__file__).resolve().parents[1] / "suite.py")
+suite = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(suite)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -50,7 +56,9 @@ class WindowsPortableTests(unittest.TestCase):
             root = Path(directory)
             stage = root / "stage"
             stage.mkdir()
-            for role in ("launcher", "modbus.master", "modbus.slave", "iec104.master", "iec104.slave", "pmu.master", "pmu.sub", "opcua.master", "opcua.server"):
+            for role in ("launcher", "modbus.master", "modbus.slave", "iec104.master", "iec104.slave",
+                         "iec101.master", "iec101.slave", "iec102.master", "iec102.slave",
+                         "pmu.master", "pmu.sub", "opcua.master", "opcua.server"):
                 (stage / (role + ".exe")).write_bytes(role.encode())
             (stage / "suite-manifest.json").write_text('{"suiteVersion":"0.1.4"}')
             calls = []
@@ -91,3 +99,9 @@ class WindowsPortableTests(unittest.TestCase):
                     windows_portable.build(stage, root / "portable.exe", "0.1.4", ROOT,
                                            lambda *a, **k: self.fail("compiler must not run"),
                                            lambda p: "0" * 64)
+
+    def test_suite_package_rejects_bundled_webview2_on_windows(self):
+        with patch.object(suite, "read_manifest", return_value={"suiteVersion": "0.2.0"}), \
+                patch.object(suite, "verify_manifest", return_value={"platform": "windows", "architecture": "amd64"}):
+            with self.assertRaisesRegex(suite.SuiteError, "do not bundle WebView2"):
+                suite.package("windows", "amd64", root=ROOT, webview2=Path("WebView2Runtime.exe"))

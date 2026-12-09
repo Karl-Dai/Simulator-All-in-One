@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/saio-banner.svg" alt="Simulator All-in-One — One app. Eight simulators. Independent windows." width="1200" />
+  <img src="docs/images/saio-banner.svg" alt="Simulator All-in-One — One app. Twelve simulators. Independent windows." width="1200" />
 </p>
 
 <p align="center">
@@ -183,7 +183,7 @@ Windows 构建现在生成 `SAIO_<version>_windows-amd64-portable.exe`。下载�
 
 **Windows 运行依赖：Microsoft Edge WebView2 运行库。** SAIO 不捆绑或静默安装运行库。缺少运行库或版本过旧时，程序会通过原生 Windows 提示框询问是否打开 [SimLab WebView2 下载页面](https://simlab.carldai.cloud/downloads/webview2/)，取消后正常退出。安装一次运行库后重新打开 SAIO 即可。离线电脑可先在其他电脑下载 x64 离线安装包，再拷贝过去安装。也可使用[微软官方下载页面](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)。
 
-运行 `python scripts/suite.py package --platform windows --arch amd64` 即可生成便携包。需要锁定的 Go 工具链和 `MinGW` 提供的 `windres.exe`，后者须在 `PATH` 中；原生 Windows CI 已提供 `MinGW`。WebView2 独立托管，来源及 SHA-256 记录在 `packaging/windows/webview2.lock.json`。已发布的 v0.1.4 安装包保持原样，后续发布改用便携 EXE。
+运行 `python scripts/suite.py package --platform windows --arch amd64` 即可生成便携包。需要锁定的 Go 工具链和 `MinGW` 提供的 `windres.exe`，后者须在 `PATH` 中；原生 Windows CI 已提供 `MinGW`。WebView2 独立托管，来源及 SHA-256 记录在 `packaging/windows/webview2.lock.json`。旧 NSIS 安装包已停止维护，后续 Windows 发布仅提供免安装便携 EXE。
 
 Linux 构建机固定为 Ubuntu 22.04 amd64；Wails 显式使用 `webkit2_41`。安装依赖可参考工作流的 apt 列表，然后执行：
 
@@ -225,14 +225,14 @@ macOS DMG 已通过 `hdiutil verify`。整套 `.app` 已通过 `codesign --verif
 
 Rust 缓存保留失败任务的编译结果。完整包在运行验收之前上传，便于检查失败产物；可下载产物不代表该任务已通过。Linux 解压、虚拟显示与启动检查有阶段日志和超时限制。
 
-Windows 工作流安排隔离目录安装、缺组件修复、未知文件保护、活动实例禁止替换、启动和卸载测试；runner 可能预装 WebView2，因此这仍不能替代“无 WebView2 的干净 Windows 断网首次安装”验收。Linux 工作流安排无宿主 GTK/WebKit 的断网容器启动检查。`smoke.py` 只验证进程启动存活和已知依赖错误，不代表完整 UI、真实设备或协议一致性验收。各平台结果在[实施记录](docs/implementation-status.md)中按实际证据记录。
+Windows 工作流安排单文件便携 EXE 解压、缓存复用、缺组件自动修复、用户数据保留及十三进程启动测试；runner 可能预装 WebView2，因此这仍不能替代“无 WebView2 的干净 Windows 提示下载”实机验收。Linux 工作流安排无宿主 GTK/WebKit 的断网容器启动检查。`smoke.py` 只验证进程启动存活和已知依赖错误，不代表完整 UI、真实设备或协议一致性验收。各平台结果在[实施记录](docs/implementation-status.md)中按实际证据记录。
 
 </details>
 
 <details>
 <summary><strong>用户数据、改名和兼容性</strong></summary>
 
-入口和八个子程序统一把配置写入用户数据根目录的 `saio.db`（SQLite）。启动器传递绝对 `SIMLAB_DATA_DIR`，默认位于系统用户配置目录下的 `SimLab`。配置修改自动保存，重开恢复配置后保持连接和服务停止。旧自动保存文件和界面设置仅首次迁移，原文件保留。手动工程副本统一使用 `.saioproj`，继续支持原工程格式导入。详见[配置保存说明](docs/configuration-storage.md)。
+入口和十二个子程序统一把配置写入用户数据根目录的 `saio.db`（SQLite）。启动器传递绝对 `SIMLAB_DATA_DIR`，默认位于系统用户配置目录下的 `SimLab`。配置修改自动保存，重开恢复配置后保持连接和服务停止。旧自动保存文件和界面设置仅首次迁移，原文件保留。手动工程副本统一使用 `.saioproj`，继续支持原工程格式导入。详见[配置保存说明](docs/configuration-storage.md)。
 
 组件的 WebView、OPC UA PKI、证书等资源仍按角色隔离。macOS WKWebView 网站数据使用各自的套件 bundle ID，Windows WebView2、Linux XDG 数据路径采用组件隔离目录。外部证书和回放文件保留路径引用。
 
@@ -242,7 +242,7 @@ Windows 工作流安排隔离目录安装、缺组件修复、未知文件保护
 
 显示名称、About、仓库链接和新构建产物统一使用 Simulator All-in-One / SAIO。Go 模块地址为 `github.com/Karl-Dai/Simulator-All-in-One`。
 
-用户数据目录 `SimLab`、`SIMLAB_*` 环境变量、`cloud.carldai.simlab*` 应用标识及 `simlab-suite` 构建特性保持兼容。现有工程、证书、收藏和语言选择会继续使用。Windows 便携包单独保存程序缓存，不创建卸载注册表键或开始菜单快捷方式；旧安装包校验脚本继续保留，供历史版本使用。
+用户数据目录 `SimLab`、`SIMLAB_*` 环境变量、`cloud.carldai.simlab*` 应用标识及 `simlab-suite` 构建特性保持兼容。现有工程、证书、收藏和语言选择会继续使用。Windows 便携包单独保存程序缓存，不创建卸载注册表键或开始菜单快捷方式；旧 NSIS 安装包脚本已移除，Windows 构建仅维护单文件便携 EXE。
 
 历史构建和验收记录继续使用当时的名称与文件名，旧的 `SimLab_*` 安装包不包含此次改名。
 

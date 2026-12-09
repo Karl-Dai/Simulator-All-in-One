@@ -17,12 +17,21 @@ $root = Extract-Package
 if (!$root.StartsWith($env:LOCALAPPDATA + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Extraction escaped the user cache' }
 if ((Extract-Package) -ne $root) { throw 'Second launch did not reuse its cache' }
 $manifest = Get-Content -LiteralPath (Join-Path $root 'suite-manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-if (@($manifest.components).Count -ne 8) { throw 'Portable package is incomplete' }
+$repoComponents = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\components.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$expectedIds = @($repoComponents.components | ForEach-Object { $_.id } | Sort-Object -Unique)
+$actualIds = @($manifest.components | ForEach-Object { $_.id } | Sort-Object -Unique)
+if ($expectedIds.Count -ne 12 -or @($manifest.components).Count -ne 12 -or (Compare-Object $expectedIds $actualIds)) {
+    throw 'Portable package is incomplete or does not match the twelve declared roles'
+}
 foreach ($component in $manifest.components) {
     if ($component.version -ne $manifest.suiteVersion) { throw 'Component has an independent version' }
+    if (!(Test-Path -LiteralPath (Join-Path $root $component.executable) -PathType Leaf)) {
+        throw "Missing extracted component executable: $($component.id)"
+    }
 }
 if (Test-Path (Join-Path $root 'Uninstall.exe')) { throw 'Portable package contains an uninstaller' }
 if (Test-Path (Join-Path $root 'webview2')) { throw 'Portable package bundles WebView2' }
+if (Test-Path (Join-Path $root 'WebView2Runtime.exe')) { throw 'Portable package bundles WebView2 installer' }
 $keep = Join-Path $env:APPDATA 'SimLab\preserve-project.txt'
 New-Item -ItemType Directory -Path ([IO.Path]::GetDirectoryName($keep)) -Force | Out-Null
 Set-Content -LiteralPath $keep -Value 'user project'
@@ -34,4 +43,4 @@ if ((Get-Content -LiteralPath $keep).Trim() -ne 'user project') { throw 'Cache r
 if (@(Get-ChildItem -LiteralPath ([IO.Path]::GetDirectoryName($root)) -Directory | Where-Object Name -Like '*.damaged-*').Count -ne 1) { throw 'Damaged cache was not preserved' }
 python scripts/smoke.py $root
 if ($LASTEXITCODE -ne 0) { throw 'Portable suite startup smoke failed (the CI host must have WebView2 installed)' }
-Write-Host "PASS: single EXE, cache reuse, repair, eight shared versions, preserved projects and nine-process startup. Fixture: $work"
+Write-Host "PASS: single EXE, cache reuse, repair, twelve shared versions, preserved projects and thirteen-process startup. Fixture: $work"

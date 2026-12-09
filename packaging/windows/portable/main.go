@@ -203,14 +203,29 @@ func run() error {
 	return cmd.Process.Release()
 }
 
+func formatErrorMessage(err error, cacheDir string) string {
+	location := "%LOCALAPPDATA%\\SAIO\\portable"
+	if cacheDir != "" {
+		location = filepath.Join(cacheDir, "SAIO", "portable")
+	}
+	return "Simulator All-in-One 便携版无法启动 / Simulator All-in-One portable could not start.\n\n" +
+		err.Error() +
+		"\n\n请检查可用磁盘空间与缓存目录 / Check available disk space and the cache folder:\n" +
+		location
+}
+
 func main() {
 	if err := run(); err != nil {
 		if len(os.Args) > 1 {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
-		message := "Simulator All-in-One portable could not start.\n\n" + err.Error() + "\n\nCheck available disk space and the SAIO cache folder."
-		if cache, e := os.UserCacheDir(); e == nil {
+		cache, cacheErr := os.UserCacheDir()
+		if cacheErr != nil {
+			cache = ""
+		}
+		message := formatErrorMessage(err, cache)
+		if cache != "" {
 			directory := filepath.Join(cache, "SAIO")
 			_ = os.MkdirAll(directory, 0700)
 			_ = os.WriteFile(filepath.Join(directory, "portable-error.log"), []byte(message+"\n"), 0600)

@@ -4,9 +4,11 @@ import (
 	"archive/zip"
 	"bytes"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -130,5 +132,16 @@ func TestPortableEnvironmentReplacesStaleDataDirectory(t *testing.T) {
 	env := portableEnvironment([]string{"KEEP=yes", "simlab_data_dir=old"}, "new-data")
 	if len(env) != 2 || env[0] != "KEEP=yes" || env[1] != "SIMLAB_DATA_DIR=new-data" {
 		t.Fatal(env)
+	}
+}
+
+func TestFormatErrorMessageIncludesCacheLocation(t *testing.T) {
+	msg := formatErrorMessage(errors.New("disk full"), "/tmp/cache")
+	if !strings.Contains(msg, "disk full") || !strings.Contains(msg, filepath.Join("/tmp/cache", "SAIO", "portable")) {
+		t.Fatalf("unexpected error message: %s", msg)
+	}
+	fallback := formatErrorMessage(errors.New("disk full"), "")
+	if !strings.Contains(fallback, "%LOCALAPPDATA%\\SAIO\\portable") {
+		t.Fatalf("unexpected fallback message: %s", fallback)
 	}
 }

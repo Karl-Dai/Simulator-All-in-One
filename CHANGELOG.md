@@ -2,7 +2,7 @@
 
 Notable changes are documented in English and Chinese, following Keep a Changelog.
 
-## [0.2.1] - 2026-12-09
+## [0.2.2] - 2026-12-09
 
 ### Highlights / 亮点
 
@@ -18,9 +18,15 @@ Notable changes are documented in English and Chinese, following Keep a Changelo
 
 ### Changed / 变更
 
-- Suite version is 0.2.0; the lock file references the two new component repositories and their patches. / 套件版本升到 0.2.0，锁文件引用两个新组件仓库及其补丁。
+- Suite version is 0.2.2; the lock file references the two new component repositories and their patches. / 套件版本升到 0.2.2，锁文件引用两个新组件仓库及其补丁。
+- Bundled simulators share the SAIO version; source and patch identities remain available for diagnostics. / 内置模拟器统一使用 SAIO 版本，保留上游源码与补丁摘要用于诊断。
+- Windows builds use one portable EXE with verified extraction, cache reuse and repair, preserving user projects; legacy NSIS installer scripts are retired. / Windows 改为单个便携 EXE，自动校验、解压及修复程序缓存，保留用户工程；旧 NSIS 安装脚本退役。
+- WebView2 is a separate prerequisite; missing or outdated runtimes trigger a native download prompt. / WebView2 不随包携带；缺少或过旧时提示打开 SimLab 下载页面。
 
 ### Fixed / 修复
+
+- Linux launcher `run-simlab.sh` lacked the 101/102 role cases, so the offline smoke test exited with "Unknown simulator role"; all twelve roles now dispatch. / linux 启动脚本 `run-simlab.sh` 缺 101/102 角色分支，离线 smoke 报 "Unknown simulator role" 退出；补齐十二个角色。
+- Windows portable acceptance now asserts the twelve declared roles and exercises cache repair; the updated `test-windows-portable.ps1`, portable extractor and revalidation scripts ship together so CI checks match the built manifest. / Windows 便携包验收改为断言十二个角色并实测缓存修复；更新后的 `test-windows-portable.ps1`、便携解压器与复验脚本一同入库，CI 断言与构建产物一致。
 
 - Launcher static check failed on missing `wailsjs` bindings: the generated `frontend/wailsjs` tree is now committed (as the component frontends already do), so `npm run build` no longer depends on a local generate step. / 启动器静态检查因缺少 `wailsjs` 绑定失败：生成的 `frontend/wailsjs` 改为入库（与各组件前端一致），`npm run build` 不再依赖本地生成步骤。
 - Modbus shared-frontend `suiteAppearance.spec.ts` still imported the removed `src/simlab-ui` copies and lacked a localStorage mock: added the `simlab-ui` alias plus `tests/setup.ts`; 201 tests pass. / modbus 共享前端 `suiteAppearance.spec.ts` 仍导入已删除的 `src/simlab-ui` 副本且缺 localStorage mock：补 `simlab-ui` 别名与 `tests/setup.ts`，201 项测试通过。
@@ -28,12 +34,6 @@ Notable changes are documented in English and Chinese, following Keep a Changelo
 ### Tests / 测试
 
 - Added `periodicInterrogation.spec.ts` covering live period updates, presets and immediate GI; fixed `suiteAppearance.spec.ts` stale `simlab-ui` imports and localStorage cleanup (152 frontend tests pass); `iec104sim-core` / `iec104master-app` backend suites pass; headless-browser run verified the full set-15s / turn-off flow with 9 assertions. / 新增 `periodicInterrogation.spec.ts` 覆盖在线改周期、预设与立即总召；修复 `suiteAppearance.spec.ts` 的 `simlab-ui` 旧导入与 localStorage 清理（前端 152 项测试通过）；后端两个 crate 测试全过；无头浏览器实测设置 15 秒与关闭全流程，9 项断言通过。
-
-## [Unreleased]
-
-- 内置模拟器统一使用 SAIO 版本，保留上游源码与补丁摘要用于诊断。 / Bundled simulators share the SAIO version; source and patch identities remain available for diagnostics.
-- Windows 改为单个便携 EXE，自动校验、解压及修复程序缓存，保留用户工程。 / Windows builds use one portable EXE with verified extraction and cache repair, preserving user projects.
-- WebView2 不随包携带；缺少或过旧时提示打开 SimLab 下载页面。 / WebView2 is a separate prerequisite; missing or outdated runtimes trigger a native download prompt.
 
 ## [0.1.4] - 2026-11-05
 

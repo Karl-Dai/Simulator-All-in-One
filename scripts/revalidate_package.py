@@ -20,7 +20,6 @@ def allowed_change(path):
     return path in {
         "README.md", "README.zh-CN.md", "scripts/smoke.py", "scripts/revalidate_package.py",
         "scripts/windows_portable.py", "scripts/test-windows-portable.ps1",
-        "scripts/test-windows-installer.ps1", "scripts/test-windows-checker.ps1",
     } or path.startswith(("docs/", ".github/workflows/", "packaging/linux/",
                           "packaging/windows/", "scripts/tests/"))
 
@@ -135,16 +134,17 @@ def main():
         suite.assert_architecture(entry, args.platform, "amd64")
     if args.platform == "windows":
         suite.package("windows", "amd64")
+    role_count = len(suite.EXPECTED_IDS)
     suite.write_json(suite.ROOT / "dist/provenance.json", {
         "sourceRun": args.source_run, "sourceHead": source_sha,
         "validationHead": suite.run(["git", "rev-parse", "HEAD"], capture=True),
-        "platform": args.platform, "roles": 8,
+        "platform": args.platform, "roles": role_count,
         "originalInstallerSha256": suite.digest(package),
         # Preserve the original build evidence. Old packages without a record
         # remain explicitly unrecorded; validation never invents one.
         "buildToolchain": original_toolchain,
     })
-    print(f"Verified original native payloads: 8/8 for {args.platform}/amd64", flush=True)
+    print(f"Verified original native payloads: {role_count}/{role_count} for {args.platform}/amd64", flush=True)
 
 
 if __name__ == "__main__":
