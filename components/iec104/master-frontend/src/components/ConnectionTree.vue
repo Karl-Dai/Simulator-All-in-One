@@ -23,6 +23,7 @@ const refreshTree = inject<() => void>('refreshTree')!
 // given connection id. Optional — if Toolbar isn't mounted (shouldn't happen
 // in this app), the menu item just no-ops.
 const openEditConnection = inject<((connId: string) => void) | null>('openEditConnection', null)
+const openPeriodicInterrogation = inject<((connId: string) => void) | null>('openPeriodicInterrogation', null)
 const changedCategories = inject<Ref<ChangedCategoriesMap>>('changedCategories')!
 const sharedCategoryCounts = inject<Ref<CategoryCountsMap>>('categoryCounts')!
 let disposed = false
@@ -308,6 +309,12 @@ function ctxEditConnection() {
   openEditConnection?.(id)
 }
 
+function ctxPeriodicInterrogation() {
+  const id = contextMenu.value.connId
+  hideContextMenu()
+  openPeriodicInterrogation?.(id)
+}
+
 function stateClass(state: string): string {
   const s = state.toLowerCase()
   if (s === 'connected') return 'connected'
@@ -354,7 +361,7 @@ function stateClass(state: string): string {
         <input v-if="batchMode" type="checkbox" :aria-label="`${conn.info.target_address}:${conn.info.port}`" :checked="checkedIds.has(conn.info.id)" :disabled="deleteBusy" @click.stop @change="toggleChecked(conn.info.id)" />
         <span :class="['node-status', stateClass(conn.info.state)]"></span>
         <span class="node-label" :title="`${conn.info.target_address}:${conn.info.port}`">{{ conn.info.target_address }}:{{ conn.info.port }}</span>
-        <span v-if="conn.info.use_tls || conn.info.use_socks5" class="node-features">
+        <span v-if="conn.info.use_tls || conn.info.use_socks5 || conn.info.interrogate_period_s > 0" class="node-features">
           <button
             v-if="conn.info.use_tls"
             type="button"
@@ -371,6 +378,14 @@ function stateClass(state: string): string {
             :title="t('tree.editConnection')"
             @click.stop="openEditConnection?.(conn.info.id)"
           >S5</button>
+          <button
+            v-if="conn.info.interrogate_period_s > 0"
+            type="button"
+            class="feature-badge gi"
+            :disabled="batchMode || deleteBusy"
+            :title="t('tree.periodicGiBadgeTitle', { seconds: conn.info.interrogate_period_s })"
+            @click.stop="openPeriodicInterrogation?.(conn.info.id)"
+          >GI {{ conn.info.interrogate_period_s }}s</button>
         </span>
         <span class="node-ca">CA:{{ conn.info.common_addresses.join(',') }}</span>
       </div>
@@ -433,6 +448,7 @@ function stateClass(state: string): string {
     </div>
 
     <div v-if="contextMenu.visible" class="context-menu" :style="{ left: contextMenu.x + 'px', top: contextMenu.y + 'px' }">
+      <button type="button" class="ctx-item" @click="ctxPeriodicInterrogation">{{ t('tree.periodicInterrogation') }}</button>
       <button type="button" class="ctx-item" @click="ctxEditConnection">{{ t('tree.editConnection') }}</button>
       <button type="button" class="ctx-item danger" @click="ctxDeleteConnection">{{ t('tree.deleteConnection') }}</button>
     </div>
@@ -585,6 +601,7 @@ button.node-expand { background: transparent; border: 0; padding: 3px 0; flex-sh
 
 .feature-badge.tls { color: var(--info); }
 .feature-badge.socks { color: var(--c-mauve); }
+.feature-badge.gi { color: var(--success); }
 .feature-badge:hover,
 .feature-badge:focus-visible {
   border-color: currentColor;

@@ -10,6 +10,7 @@ import ToolbarMenu from '@shared/components/ToolbarMenu.vue'
 import type { ToolbarMenuItem } from '@shared/components/toolbarMenu'
 import ControlDialog from './ControlDialog.vue'
 import NewConnectionModal from './NewConnectionModal.vue'
+import PeriodicInterrogationModal from './PeriodicInterrogationModal.vue'
 import LangSwitch from '@shared/components/LangSwitch.vue'
 import ThemeSwitch from '@shared/components/ThemeSwitch.vue'
 import VersionBadge from '@shared/components/VersionBadge.vue'
@@ -25,6 +26,7 @@ const { showAlert, showConfirm } = inject<{
 const openParseFrame = inject<(prefill?: string) => void>('openParseFrame')!
 const selectedConnectionId = inject<Ref<string | null>>('selectedConnectionId')!
 const selectedConnectionState = inject<Ref<string>>('selectedConnectionState')!
+const treeRefreshKey = inject<Ref<number>>('treeRefreshKey', ref(0))
 const refreshTree = inject<() => void>('refreshTree')!
 const refreshData = inject<() => void>('refreshData')!
 const resetWorkspaceView = inject<() => void>('resetWorkspaceView')!
@@ -56,11 +58,13 @@ async function manualCheckUpdate() {
 }
 
 const broadcastAddrLabel = ref('FFFF')
+const periodicGiPeriod = ref(0)
 
-async function loadBroadcastAddr() {
+async function loadConnectionMeta() {
   const connectionId = selectedConnectionId.value
   if (!connectionId) {
     broadcastAddrLabel.value = 'FFFF'
+    periodicGiPeriod.value = 0
     return
   }
   try {
@@ -69,8 +73,12 @@ async function loadBroadcastAddr() {
     const c = conns.find((x: any) => x.id === connectionId)
     const v = c?.broadcast_address ?? 0xFFFF
     broadcastAddrLabel.value = v.toString(16).toUpperCase().padStart(4, '0')
+    periodicGiPeriod.value = Number(c?.interrogate_period_s) || 0
   } catch {
-    if (selectedConnectionId.value === connectionId) broadcastAddrLabel.value = 'FFFF'
+    if (selectedConnectionId.value === connectionId) {
+      broadcastAddrLabel.value = 'FFFF'
+      periodicGiPeriod.value = 0
+    }
   }
 }
 
@@ -105,8 +113,22 @@ async function openCustomControl() {
 // ConnectionTree are sibling components — provide can't bridge siblings).
 const showNewConn = ref(false)
 const newConnModalRef = ref<InstanceType<typeof NewConnectionModal> | null>(null)
+const showPeriodicModal = ref(false)
+const periodicModalRef = ref<InstanceType<typeof PeriodicInterrogationModal> | null>(null)
 function openEditConnection(connId: string) {
   return newConnModalRef.value?.openEditConnection(connId)
+}
+function openPeriodicInterrogation(connId: string) {
+  return periodicModalRef.value?.openForConnection(connId)
+}
+function openSelectedPeriodicInterrogation() {
+  const connId = selectedConnectionId.value
+  if (connId) return openPeriodicInterrogation(connId)
+}
+function onPeriodicUpdated(info: { id: string; interrogate_period_s: number }) {
+  if (selectedConnectionId.value === info.id) {
+    periodicGiPeriod.value = Number(info.interrogate_period_s) || 0
+  }
 }
 function editSelectedConnection() {
   const connId = selectedConnectionId.value
@@ -115,7 +137,7 @@ function editSelectedConnection() {
 function openNewConnection() {
   newConnModalRef.value?.openNew()
 }
-defineExpose({ openEditConnection })
+defineExpose({ openEditConnection, openPeriodicInterrogation })
 
 async function getConnCAs(connectionId: string): Promise<number[] | null> {
   const conns = await invoke<any[]>('list_connections')
@@ -438,6 +460,7 @@ const menus = computed(() => [
     })),
     { id: 'clock-sync', label: t('toolbar.clockSync'), disabled: unavailable.value, separator: true, action: sendClockSync },
     { id: 'custom-control', label: t('toolbar.customControl'), disabled: unavailable.value, action: openCustomControl },
+    { id: 'periodic-gi', label: t('toolbar.periodicInterrogation'), disabled: !hasConnection(), separator: true, action: openSelectedPeriodicInterrogation },
   ] },
   { id: 'broadcast', label: t('toolbar.broadcast'), items: [
     { id: 'broadcast-gi', label: t('toolbar.broadcastGi'), disabled: unavailable.value, action: sendBroadcastGI },
@@ -463,8 +486,11 @@ onMounted(() => window.addEventListener('resize', closeMenu))
 onBeforeUnmount(() => window.removeEventListener('resize', closeMenu))
 watch([selectedConnectionId, selectedConnectionState], () => {
   closeMenu()
-  void loadBroadcastAddr()
+  void loadConnectionMeta()
 }, { immediate: true })
+watch(treeRefreshKey, () => {
+  if (selectedConnectionId.value) void loadConnectionMeta()
+})
 
 </script>
 
@@ -484,6 +510,18 @@ watch([selectedConnectionId, selectedConnectionState], () => {
         </button>
         <button type="button" class="toolbar-btn btn-stop" data-testid="disconnect"
           :disabled="unavailable" @click="disconnectMaster">{{ t('toolbar.disconnect') }}</button>
+        <button
+          type="button"
+          :class="['toolbar-btn', 'btn-periodic', { active: hasConnection() && periodicGiPeriod > 0 }]"
+          data-testid="periodic-gi-btn"
+          :disabled="!hasConnection()"
+          :title="t('toolbar.periodicGiTooltip')"
+          @click="openSelectedPeriodicInterrogation"
+        >
+          {{ hasConnection() && periodicGiPeriod > 0
+            ? t('toolbar.periodicGiActive', { seconds: periodicGiPeriod })
+            : t('toolbar.periodicGiOff') }}
+        </button>
       </div>
     </div>
     <div class="toolbar-aside">
@@ -511,6 +549,11 @@ watch([selectedConnectionId, selectedConnectionState], () => {
   />
 
   <NewConnectionModal ref="newConnModalRef" v-model:visible="showNewConn" />
+  <PeriodicInterrogationModal
+    ref="periodicModalRef"
+    v-model:visible="showPeriodicModal"
+    @updated="onPeriodicUpdated"
+  />
 </template>
 
 <style scoped>
@@ -519,5 +562,10 @@ watch([selectedConnectionId, selectedConnectionState], () => {
 .master-toolbar :deep(.toolbar-btn) { padding: 5px 7px; }
 .master-toolbar :deep(.toolbar-btn:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
 .master-toolbar .btn-start:not(:disabled) { background: color-mix(in srgb, var(--success) 14%, transparent); }
+.master-toolbar .btn-periodic.active:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+}
 .master-toolbar .toolbar-aside { margin-left: auto; }
 </style>

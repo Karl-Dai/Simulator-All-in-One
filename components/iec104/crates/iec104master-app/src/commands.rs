@@ -552,6 +552,79 @@ pub async fn replace_connection(
     create_connection_impl(&state, &app_handle, request, Some(id)).await
 }
 
+/// Update periodic GI / counter interrogation periods live without disconnecting.
+#[tauri::command]
+pub async fn update_periodic_interrogation(
+    state: State<'_, AppState>,
+    app_handle: AppHandle,
+    id: String,
+    interrogate_period_s: u32,
+    counter_interrogate_period_s: u32,
+) -> Result<ConnectionInfo, String> {
+    state.wait_workspace_ready().await;
+    let info = update_periodic_interrogation_impl(
+        &state,
+        &id,
+        interrogate_period_s,
+        counter_interrogate_period_s,
+    )
+    .await?;
+    #[cfg(not(feature = "simlab-suite"))]
+    if let Err(error) = persist_workspace(&state, &app_handle).await {
+        log::warn!("failed to persist master workspace after updating periodic interrogation: {error}");
+    }
+    #[cfg(feature = "simlab-suite")]
+    let _ = app_handle;
+    Ok(info)
+}
+
+async fn update_periodic_interrogation_impl(
+    state: &AppState,
+    id: &str,
+    interrogate_period_s: u32,
+    counter_interrogate_period_s: u32,
+) -> Result<ConnectionInfo, String> {
+    const MAX_PERIOD_S: u32 = 86_400;
+    if interrogate_period_s > MAX_PERIOD_S || counter_interrogate_period_s > MAX_PERIOD_S {
+        return Err(format!("召唤周期不能超过 {} 秒", MAX_PERIOD_S));
+    }
+    let _workspace_guard = state.workspace_mutation.lock().await;
+    #[cfg(feature = "simlab-suite")]
+    {
+        let connections = state.connections.read().await;
+        if !connections.contains_key(id) {
+            return Err(format!("connection {id} not found"));
+        }
+        let mut ordered: Vec<_> = connections.keys().collect();
+        ordered.sort_by_key(|k| {
+            k.strip_prefix("conn_")
+                .and_then(|v| v.parse::<u32>().ok())
+                .unwrap_or(u32::MAX)
+        });
+        let index = ordered
+            .iter()
+            .position(|key| **key == id)
+            .ok_or_else(|| format!("connection {id} not found"))?;
+        let mut candidate = workspace_file(&connections, false).await?;
+        candidate.connections[index].interrogate_period_s = interrogate_period_s;
+        candidate.connections[index].counter_interrogate_period_s = counter_interrogate_period_s;
+        save_suite_workspace(state, &candidate).await?;
+    }
+    let mut connections = state.connections.write().await;
+    let conn = connections
+        .get_mut(id)
+        .ok_or_else(|| format!("connection {id} not found"))?;
+    conn.connection
+        .set_periodic_interrogation(interrogate_period_s, counter_interrogate_period_s);
+    Ok(ConnectionInfo::from_config(
+        id.to_string(),
+        format!("{:?}", conn.connection.state()),
+        conn.common_addresses.clone(),
+        &conn.connection.config,
+        Vec::new(),
+    ))
+}
+
 async fn create_connection_impl(
     state: &AppState,
     app_handle: &AppHandle,
@@ -2204,5 +2277,47 @@ mod tests {
             let decoded = nva as f32 / 32767.0;
             assert_eq!(super::normalized_raw_string(decoded), nva.to_string(), "nva={}", nva);
         }
+    }
+
+    #[tokio::test]
+    async fn update_periodic_interrogation_updates_config_and_workspace() {
+        let state = AppState::new();
+        #[cfg(feature = "simlab-suite")]
+        let _dir = {
+            let dir = tempfile::tempdir().unwrap();
+            state.suite_storage.initialize(dir.path(), "iec104.master").unwrap();
+            state.suite_storage.migrate("workspace", None, "test").unwrap();
+            dir
+        };
+        let file = MasterConfigFile::new(vec![config_connection("10.0.0.5", Vec::new())]);
+        #[cfg(feature = "simlab-suite")]
+        let outcome = replace_connections_persisted(&state, prepare_import_connections(file).unwrap(), true)
+            .await
+            .unwrap();
+        #[cfg(not(feature = "simlab-suite"))]
+        let outcome = replace_file(&state, file).await.unwrap();
+        drop(outcome);
+
+        let updated = update_periodic_interrogation_impl(&state, "conn_1", 30, 120)
+            .await
+            .unwrap();
+        assert_eq!(updated.interrogate_period_s, 30);
+        assert_eq!(updated.counter_interrogate_period_s, 120);
+
+        let serialized = MasterConfigFile::from_json(
+            &serialize_workspace(&state, false).await.unwrap(),
+        )
+        .unwrap();
+        assert_eq!(serialized.connections[0].interrogate_period_s, 30);
+        assert_eq!(serialized.connections[0].counter_interrogate_period_s, 120);
+
+        // Disabling resets both to 0; out-of-range and unknown IDs are rejected.
+        let disabled = update_periodic_interrogation_impl(&state, "conn_1", 0, 0)
+            .await
+            .unwrap();
+        assert_eq!(disabled.interrogate_period_s, 0);
+        assert_eq!(disabled.counter_interrogate_period_s, 0);
+        assert!(update_periodic_interrogation_impl(&state, "conn_1", 86_401, 0).await.is_err());
+        assert!(update_periodic_interrogation_impl(&state, "conn_99", 10, 0).await.is_err());
     }
 }

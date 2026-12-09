@@ -45,6 +45,7 @@ pub fn run() {
             commands::simlab_save_preferences,
             commands::create_connection,
             commands::replace_connection,
+            commands::update_periodic_interrogation,
             commands::connect_master,
             commands::disconnect_master,
             commands::delete_connection,

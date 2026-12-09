@@ -141,6 +141,12 @@ export async function invoke<T>(command: string, args?: InvokeArgs): Promise<T> 
     case 'disconnect_master':
       findConnection(args).state = 'Disconnected'
       return undefined as T
+    case 'update_periodic_interrogation': {
+      const conn = findConnection(args)
+      conn.interrogate_period_s = Number(args?.interrogatePeriodS ?? 0)
+      conn.counter_interrogate_period_s = Number(args?.counterInterrogatePeriodS ?? 0)
+      return clone(conn) as T
+    }
     case 'get_received_data_since':
       return { seq: 0, total_count: 0, points: [] } as T
     case 'get_communication_logs':

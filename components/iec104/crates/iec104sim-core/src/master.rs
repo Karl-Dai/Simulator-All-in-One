@@ -1175,17 +1175,39 @@ impl MasterConnection {
         Ok(())
     }
 
+    /// Update periodic GI / counter interrogation periods live without
+    /// tearing down the TCP/TLS session. If currently connected, restarts (or
+    /// stops) the background poller immediately with the new periods.
+    pub fn set_periodic_interrogation(
+        &mut self,
+        interrogate_period_s: u32,
+        counter_interrogate_period_s: u32,
+    ) {
+        self.config.interrogate_period_s = interrogate_period_s;
+        self.config.counter_interrogate_period_s = counter_interrogate_period_s;
+        if let Some(handle) = self.periodic_handle.take() {
+            handle.abort();
+        }
+        if self.state() == MasterState::Connected {
+            self.spawn_periodic_poller();
+        }
+    }
+
     /// Background task: emits GI and/or counter interrogation at the
-    /// configured periods. No-op if both periods are 0. Terminates when the
-    /// connection state leaves Connected.
+    /// configured periods across all configured CAs. No-op if both periods
+    /// are 0. Terminates when the connection shuts down or state channel drops.
     fn spawn_periodic_poller(&mut self) {
+        if let Some(handle) = self.periodic_handle.take() {
+            handle.abort();
+        }
         let gi_period = self.config.interrogate_period_s;
         let cn_period = self.config.counter_interrogate_period_s;
         if gi_period == 0 && cn_period == 0 {
             return;
         }
 
-        let ca = self.config.common_address;
+        let fallback_ca = self.config.common_address;
+        let configured_cas = self.configured_cas.clone();
         let qoi = self.config.default_qoi;
         let qcc = self.config.default_qcc;
         let send_lock = self.send_lock.clone();
@@ -1200,17 +1222,21 @@ impl MasterConnection {
 
         let handle = tokio::spawn(async move {
             let mut gi_interval = if gi_period > 0 {
-                Some(tokio::time::interval(std::time::Duration::from_secs(gi_period as u64)))
+                let mut iv = tokio::time::interval(std::time::Duration::from_secs(gi_period as u64));
+                iv.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                Some(iv)
             } else {
                 None
             };
             let mut cn_interval = if cn_period > 0 {
-                Some(tokio::time::interval(std::time::Duration::from_secs(cn_period as u64)))
+                let mut iv = tokio::time::interval(std::time::Duration::from_secs(cn_period as u64));
+                iv.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                Some(iv)
             } else {
                 None
             };
             // tokio::time::interval fires the first tick immediately; consume it
-            // so the initial poll waits one full period after connect.
+            // so the initial poll waits one full period after connect or update.
             if let Some(ref mut iv) = gi_interval { iv.tick().await; }
             if let Some(ref mut iv) = cn_interval { iv.tick().await; }
 
@@ -1227,23 +1253,67 @@ impl MasterConnection {
                         if let Some(ref mut iv) = gi_interval { iv.tick().await; }
                         else { std::future::pending::<()>().await; }
                     } => {
-                        let frame = build_gi_command(ca, qoi, 6);
-                        let _ = send_async_frame(
-                            &send_lock, &protocol, &ack_notify, &stream, &tls_mutex,
-                            &log_collector, &state_tx, frame, "周期性 GI",
-                            FrameLabel::GeneralInterrogation, ca, None,
-                        ).await;
+                        for ca in periodic_target_cas(&configured_cas, fallback_ca) {
+                            if shutdown_flag.load(std::sync::atomic::Ordering::SeqCst)
+                                || !matches!(*state_rx.borrow(), MasterState::Connected)
+                            {
+                                break;
+                            }
+                            let frame = build_gi_command(ca, qoi, 6);
+                            if let Err(err) = send_async_frame(
+                                &send_lock, &protocol, &ack_notify, &stream, &tls_mutex,
+                                &log_collector, &state_tx, frame, "周期性 GI",
+                                FrameLabel::GeneralInterrogation, ca, None,
+                            ).await {
+                                if !matches!(err, MasterError::NotConnected)
+                                    && matches!(*state_rx.borrow(), MasterState::Connected)
+                                {
+                                    if let Some(lc) = active_lc(&log_collector) {
+                                        lc.try_add(LogEntry::new(
+                                            Direction::Tx,
+                                            FrameLabel::ConnectionEvent,
+                                            format!("周期性 GI 发送失败 CA={}: {}", ca, err),
+                                        ));
+                                    }
+                                }
+                                if matches!(err, MasterError::NotConnected) {
+                                    break;
+                                }
+                            }
+                        }
                     }
                     _ = async {
                         if let Some(ref mut iv) = cn_interval { iv.tick().await; }
                         else { std::future::pending::<()>().await; }
                     } => {
-                        let frame = build_counter_read_command(ca, qcc, 6);
-                        let _ = send_async_frame(
-                            &send_lock, &protocol, &ack_notify, &stream, &tls_mutex,
-                            &log_collector, &state_tx, frame, "周期性计数量召唤",
-                            FrameLabel::CounterRead, ca, None,
-                        ).await;
+                        for ca in periodic_target_cas(&configured_cas, fallback_ca) {
+                            if shutdown_flag.load(std::sync::atomic::Ordering::SeqCst)
+                                || !matches!(*state_rx.borrow(), MasterState::Connected)
+                            {
+                                break;
+                            }
+                            let frame = build_counter_read_command(ca, qcc, 6);
+                            if let Err(err) = send_async_frame(
+                                &send_lock, &protocol, &ack_notify, &stream, &tls_mutex,
+                                &log_collector, &state_tx, frame, "周期性计数量召唤",
+                                FrameLabel::CounterRead, ca, None,
+                            ).await {
+                                if !matches!(err, MasterError::NotConnected)
+                                    && matches!(*state_rx.borrow(), MasterState::Connected)
+                                {
+                                    if let Some(lc) = active_lc(&log_collector) {
+                                        lc.try_add(LogEntry::new(
+                                            Direction::Tx,
+                                            FrameLabel::ConnectionEvent,
+                                            format!("周期性计数量召唤发送失败 CA={}: {}", ca, err),
+                                        ));
+                                    }
+                                }
+                                if matches!(err, MasterError::NotConnected) {
+                                    break;
+                                }
+                            }
+                        }
                     }
                     res = state_rx.changed() => {
                         if res.is_err() { break; }
@@ -1763,6 +1833,28 @@ impl MasterConnection {
             event,
         ).await
     }
+}
+
+/// Snapshot the live Common Addresses targeted by periodic GI/CI.
+/// Prefers `configured_cas` (deduplicated, preserving order) so multi-CA
+/// connections and broadcast-discovered CAs are all polled; falls back to
+/// `fallback_ca` when `configured_cas` is empty.
+fn periodic_target_cas(
+    configured_cas: &Arc<std::sync::RwLock<Vec<u16>>>,
+    fallback_ca: u16,
+) -> Vec<u16> {
+    let mut out = Vec::new();
+    if let Ok(guard) = configured_cas.read() {
+        for &ca in guard.iter() {
+            if !out.contains(&ca) {
+                out.push(ca);
+            }
+        }
+    }
+    if out.is_empty() {
+        out.push(fallback_ca);
+    }
+    out
 }
 
 /// Free-function sender shared by `MasterConnection::send_frame_with_event`
@@ -3509,5 +3601,39 @@ mod tests {
         let added = conn.extend_configured_cas(&[2, 3, 4]);
         assert_eq!(added, vec![3, 4]);
         assert_eq!(conn.configured_cas(), vec![1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn periodic_target_cas_uses_live_configured_cas_with_fallback() {
+        let cas = Arc::new(std::sync::RwLock::new(Vec::new()));
+        assert_eq!(periodic_target_cas(&cas, 7), vec![7]);
+
+        *cas.write().unwrap() = vec![2, 5, 2, 9];
+        assert_eq!(periodic_target_cas(&cas, 7), vec![2, 5, 9]);
+    }
+
+    #[tokio::test]
+    async fn set_periodic_interrogation_updates_config_and_manages_poller_lifecycle() {
+        let mut conn = MasterConnection::new(MasterConfig::default());
+        assert_eq!(conn.config().interrogate_period_s, 0);
+        assert!(conn.periodic_handle.is_none());
+
+        // While disconnected, updating periods stores config without spawning a poller.
+        conn.set_periodic_interrogation(30, 0);
+        assert_eq!(conn.config().interrogate_period_s, 30);
+        assert_eq!(conn.config().counter_interrogate_period_s, 0);
+        assert!(conn.periodic_handle.is_none());
+
+        // While connected, enabling a period spawns the poller live; setting both to 0 stops it.
+        conn.state_tx.send_replace(MasterState::Connected);
+        conn.set_periodic_interrogation(15, 60);
+        assert_eq!(conn.config().interrogate_period_s, 15);
+        assert_eq!(conn.config().counter_interrogate_period_s, 60);
+        assert!(conn.periodic_handle.is_some());
+
+        conn.set_periodic_interrogation(0, 0);
+        assert_eq!(conn.config().interrogate_period_s, 0);
+        assert_eq!(conn.config().counter_interrogate_period_s, 0);
+        assert!(conn.periodic_handle.is_none());
     }
 }

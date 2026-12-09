@@ -142,6 +142,9 @@ const toolbarRef = ref<InstanceType<typeof Toolbar> | null>(null)
 provide('openEditConnection', (id: string) => {
   toolbarRef.value?.openEditConnection(id)
 })
+provide('openPeriodicInterrogation', (id: string) => {
+  toolbarRef.value?.openPeriodicInterrogation(id)
+})
 
 // Listen for backend connection state events
 let unlistenConnState: (() => void) | null = null

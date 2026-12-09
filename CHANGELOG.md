@@ -2,17 +2,27 @@
 
 Notable changes are documented in English and Chinese, following Keep a Changelog.
 
-## [0.2.0] - 2026-11-11
+## [0.2.0] - 2026-12-09
+
+### Highlights / 亮点
+
+- 🧭 IEC 60870-5-101 与 102 主/子站四个新角色，启动器扩展到六组协议十二个角色。 / IEC 60870-5-101 and 102 master/slave simulators join the suite; the launcher grows to twelve roles across six protocol groups.
+- ⏱️ IEC 104 主站新增定期召唤：按连接设置总召/计数量召唤周期，在线生效，保存后可立即召唤。 / The IEC 104 master gains periodic interrogation: per-connection GI and counter periods, applied live, with an optional immediate interrogation on save.
 
 ### Added / 新增
 
 - IEC 60870-5-101 master and slave simulators with FT1.2 link layer, TCP and serial transport, general interrogation, control and clock sync. / 新增 IEC 60870-5-101 主站与子站，含 FT1.2 链路、TCP 与串口传输、总召唤、遥控和时钟同步。
 - IEC 60870-5-102 master and slave simulators with integrated-total interrogation, counter freeze and sequence handling. / 新增 IEC 60870-5-102 主站与子站，支持累计量召唤、冻结与顺序号处理。
 - The launcher now shows twelve roles across six protocol groups. / 启动器角色从八个扩展到十二个，共六组协议。
+- IEC 104 master toolbar "Auto GI" button and Commands → "Periodic interrogation settings…": per-connection GI / counter interrogation periods (1–86400 s, 0 = off) applied live without reconnecting; "Save & Send GI Now" interrogates immediately; the connection tree shows a period badge. / IEC 104 主站工具栏「定期总召」按钮与召唤菜单「定期召唤设置…」：按连接设置总召/计数量召唤周期（1–86400 秒，0 关闭），在线修改无需断开；「保存并立即总召」保存后即刻发送 GI；连接树显示周期徽标。
 
 ### Changed / 变更
 
 - Suite version is 0.2.0; the lock file references the two new component repositories and their patches. / 套件版本升到 0.2.0，锁文件引用两个新组件仓库及其补丁。
+
+### Tests / 测试
+
+- Added `periodicInterrogation.spec.ts` covering live period updates, presets and immediate GI; fixed `suiteAppearance.spec.ts` stale `simlab-ui` imports and localStorage cleanup (152 frontend tests pass); `iec104sim-core` / `iec104master-app` backend suites pass; headless-browser run verified the full set-15s / turn-off flow with 9 assertions. / 新增 `periodicInterrogation.spec.ts` 覆盖在线改周期、预设与立即总召；修复 `suiteAppearance.spec.ts` 的 `simlab-ui` 旧导入与 localStorage 清理（前端 152 项测试通过）；后端两个 crate 测试全过；无头浏览器实测设置 15 秒与关闭全流程，9 项断言通过。
 
 ## [Unreleased]
 

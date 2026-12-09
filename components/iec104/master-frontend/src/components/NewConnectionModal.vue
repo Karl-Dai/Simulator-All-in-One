@@ -235,6 +235,15 @@ function openNew() {
   emit('update:visible', true)
 }
 
+function sanitizeUint(raw: unknown, fallback: number, min = 0, max = 86400): number {
+  const n = typeof raw === 'number' ? raw : Number(raw)
+  if (raw === '' || raw === null || raw === undefined || !Number.isFinite(n)) return fallback
+  const floored = Math.floor(n)
+  if (floored < min) return min
+  if (floored > max) return max
+  return floored
+}
+
 async function createConnection() {
   if (openingEdit.value || saving.value) return
   const cas = parseCAList(form.value.common_addresses_text)
@@ -269,6 +278,20 @@ async function createConnection() {
       return
     }
   }
+  const def = defaultForm()
+  const port = sanitizeUint(form.value.port, def.port, 1, 65535)
+  const socks5ProxyPort = sanitizeUint(form.value.socks5_proxy_port, def.socks5_proxy_port, 1, 65535)
+  const t0 = sanitizeUint(form.value.t0, def.t0, 1, 255)
+  const channelRetryS = sanitizeUint(form.value.channel_retry_s, def.channel_retry_s, 0, 86400)
+  const t1 = sanitizeUint(form.value.t1, def.t1, 1, 255)
+  const t2 = sanitizeUint(form.value.t2, def.t2, 1, 255)
+  const t3 = sanitizeUint(form.value.t3, def.t3, 1, 255)
+  const k = sanitizeUint(form.value.k, def.k, 1, 32767)
+  const w = sanitizeUint(form.value.w, def.w, 1, 32767)
+  const defaultQoi = sanitizeUint(form.value.default_qoi, def.default_qoi, 0, 255)
+  const defaultQcc = sanitizeUint(form.value.default_qcc, def.default_qcc, 0, 255)
+  const interrogatePeriodS = sanitizeUint(form.value.interrogate_period_s, 0, 0, 86400)
+  const counterInterrogatePeriodS = sanitizeUint(form.value.counter_interrogate_period_s, 0, 0, 86400)
   const previousId = editingConnId.value
   saving.value = true
   try {
@@ -277,12 +300,12 @@ async function createConnection() {
       ...(atomicEdit ? { id: previousId } : {}),
       request: {
         target_address: form.value.target_address,
-        port: form.value.port,
+        port,
         common_addresses: cas,
         broadcast_address: bcast,
         use_socks5: form.value.use_socks5,
         socks5_proxy_address: form.value.socks5_proxy_address.trim(),
-        socks5_proxy_port: form.value.socks5_proxy_port,
+        socks5_proxy_port: socks5ProxyPort,
         // A disabled proxy must not smuggle hidden credentials into the
         // backend configuration. Keep the visible form values in memory so
         // toggling the checkbox is reversible, but scrub them at the IPC edge.
@@ -295,17 +318,17 @@ async function createConnection() {
         key_file: form.value.key_file || undefined,
         accept_invalid_certs: form.value.accept_invalid_certs,
         tls_version: form.value.use_tls ? form.value.tls_version : undefined,
-        t0: form.value.t0,
-        channel_retry_s: form.value.channel_retry_s,
-        t1: form.value.t1,
-        t2: form.value.t2,
-        t3: form.value.t3,
-        k: form.value.k,
-        w: form.value.w,
-        default_qoi: form.value.default_qoi,
-        default_qcc: form.value.default_qcc,
-        interrogate_period_s: form.value.interrogate_period_s,
-        counter_interrogate_period_s: form.value.counter_interrogate_period_s,
+        t0,
+        channel_retry_s: channelRetryS,
+        t1,
+        t2,
+        t3,
+        k,
+        w,
+        default_qoi: defaultQoi,
+        default_qcc: defaultQcc,
+        interrogate_period_s: interrogatePeriodS,
+        counter_interrogate_period_s: counterInterrogatePeriodS,
       }
     })
     if (previousId !== null) {
@@ -348,7 +371,6 @@ async function createConnection() {
 type ProtoFieldKey =
   | 't0' | 'channel_retry_s' | 't1' | 't2' | 't3' | 'k' | 'w'
   | 'default_qoi' | 'default_qcc'
-  | 'interrogate_period_s' | 'counter_interrogate_period_s'
 type ProtoField = { key: ProtoFieldKey; label: string; min: number; max?: number; unit?: 'sec' }
 const protoFields: ProtoField[] = [
   { key: 't0', label: 't0', unit: 'sec', min: 1, max: 255 },
@@ -360,8 +382,6 @@ const protoFields: ProtoField[] = [
   { key: 'w', label: 'w', min: 1, max: 32767 },
   { key: 'default_qoi', label: 'newConn.defaultQoi', min: 0, max: 255 },
   { key: 'default_qcc', label: 'newConn.defaultQcc', min: 0, max: 255 },
-  { key: 'interrogate_period_s', label: 'newConn.interrogatePeriod', min: 0 },
-  { key: 'counter_interrogate_period_s', label: 'newConn.counterInterrogatePeriod', min: 0 },
 ]
 function protoLabel(f: ProtoField): string {
   const base = f.label.includes('.') ? t(f.label) : f.label
@@ -431,6 +451,34 @@ defineExpose({ openEditConnection, openNew })
             />
             <span class="form-hint">{{ t('newConn.broadcastAddressHint') }}</span>
           </label>
+
+          <div class="auto-poll-section">
+            <div class="section-subtitle">{{ t('newConn.autoPollSection') }}</div>
+            <div class="proto-grid">
+              <label class="form-label">
+                <span>{{ t('newConn.interrogatePeriod') }}</span>
+                <input
+                  v-model.number="form.interrogate_period_s"
+                  class="form-input"
+                  type="number"
+                  min="0"
+                  max="86400"
+                  step="1"
+                />
+              </label>
+              <label class="form-label">
+                <span>{{ t('newConn.counterInterrogatePeriod') }}</span>
+                <input
+                  v-model.number="form.counter_interrogate_period_s"
+                  class="form-input"
+                  type="number"
+                  min="0"
+                  max="86400"
+                  step="1"
+                />
+              </label>
+            </div>
+          </div>
 
           <details class="proto-section">
             <summary class="proto-summary">{{ t('newConn.protocolParams') }}</summary>
@@ -643,6 +691,15 @@ defineExpose({ openEditConnection, openNew })
   gap: 8px;
   margin-top: 10px;
   padding-left: 24px;
+}
+.auto-poll-section {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 8px;
+}
+.section-subtitle {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-primary);
 }
 .proto-section {
   border-top: 1px solid var(--border-subtle);

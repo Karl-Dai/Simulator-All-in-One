@@ -68,6 +68,23 @@ export type DictShape = {
     broadcastCounterReadDeactivation: string
     broadcastAddressLabel: string
     giAllCAs: string
+    periodicInterrogation: string
+    periodicGiOff: string
+    periodicGiActive: string
+    periodicGiTooltip: string
+  }
+  periodicModal: {
+    title: string
+    targetHint: string
+    enableGi: string
+    giPeriod: string
+    enableCi: string
+    ciPeriod: string
+    quickPresets: string
+    presetOff: string
+    liveHint: string
+    invalidPeriod: string
+    saveAndTriggerGi: string
   }
   newConn: {
     title: string
@@ -107,6 +124,7 @@ export type DictShape = {
     channelRetry: string
     defaultQoi: string
     defaultQcc: string
+    autoPollSection: string
     interrogatePeriod: string
     counterInterrogatePeriod: string
     timingCorrected: string
@@ -120,6 +138,8 @@ export type DictShape = {
     noConnections: string
     deleteConnection: string
     editConnection: string
+    periodicInterrogation: string
+    periodicGiBadgeTitle: string
     batchManage: string
     batchCancel: string
     selectAll: string
@@ -476,6 +496,23 @@ const dict: DictShape = {
     broadcastCounterReadDeactivation: '广播停止计量召唤',
     broadcastAddressLabel: '当前广播地址',
     giAllCAs: '全部 CA',
+    periodicInterrogation: '定期召唤设置…',
+    periodicGiOff: '定期总召: 关',
+    periodicGiActive: '定期总召: {seconds}s',
+    periodicGiTooltip: '设置当前连接的定期总召唤与定期计数量召唤（支持在线修改，无需断开）',
+  },
+  periodicModal: {
+    title: '定期召唤设置',
+    targetHint: '目标：{target} · 公共地址 CA {cas}',
+    enableGi: '启用定期总召唤 (GI)',
+    giPeriod: '总召唤周期 (秒)',
+    enableCi: '启用定期计数量召唤 (CI)',
+    ciPeriod: '计数量召唤周期 (秒)',
+    quickPresets: '常用周期',
+    presetOff: '关闭',
+    liveHint: '修改立即生效并自动保存，无需断开连接；配置了多个 CA 时将依次向每个 CA 发送。',
+    invalidPeriod: '周期需为 1–86400 之间的整数秒',
+    saveAndTriggerGi: '保存并立即总召',
   },
   newConn: {
     title: '新建连接',
@@ -515,6 +552,7 @@ const dict: DictShape = {
     channelRetry: 'Channel Retry（重试间隔）',
     defaultQoi: '默认 QOI（总召唤限定词）',
     defaultQcc: '默认 QCC（计数量召唤限定词）',
+    autoPollSection: '自动定期召唤',
     interrogatePeriod: '总召唤周期 (秒，0=关闭)',
     counterInterrogatePeriod: '计数量召唤周期 (秒，0=关闭)',
     timingCorrected: '已自动调整以满足约束 (t2<t1<t3, w≤⌊2k/3⌋): {detail}',
@@ -528,6 +566,8 @@ const dict: DictShape = {
     noConnections: '暂无连接',
     deleteConnection: '删除连接',
     editConnection: '编辑连接',
+    periodicInterrogation: '定期召唤设置…',
+    periodicGiBadgeTitle: '已开启定期总召唤（每 {seconds} 秒），点击修改',
     batchManage: '批量管理',
     batchCancel: '完成',
     selectAll: '全选',
