@@ -418,8 +418,8 @@ defineExpose({ openEditConnection, openNew })
 <template>
   <Teleport to="body">
     <Transition name="dialog-pop">
-    <div v-if="visible" v-modal="close" class="modal-backdrop dialog-blur" @mousedown.self="close">
-      <div class="modal-box">
+    <div v-if="visible" v-modal="close" class="modal-backdrop sl-scrim" @mousedown.self="close">
+      <div class="modal-box sl-glass-strong">
         <div class="modal-title">
           {{ editingConnId ? t('newConn.editTitle') : t('newConn.title') }}
         </div>
@@ -589,15 +589,15 @@ defineExpose({ openEditConnection, openNew })
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.5);
+
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 1000;
 }
 .modal-box {
-  background: var(--bg-app);
-  border: 1px solid var(--border-strong);
+
+
   border-radius: var(--radius-lg);
   padding: 20px;
   width: min(640px, calc(100vw - 32px));
@@ -606,7 +606,7 @@ defineExpose({ openEditConnection, openNew })
   max-height: 86vh;
   display: flex;
   flex-direction: column;
-  box-shadow: var(--shadow-lg);
+
 }
 .modal-title {
   font-size: var(--text-lg);

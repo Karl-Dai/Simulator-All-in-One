@@ -36,19 +36,19 @@ Simulator All-in-One (**SAIO**, formerly SimLab Desktop) brings IEC 60870-5-101/
 
 ## Download
 
-**Current release: [v0.1.4](https://github.com/Karl-Dai/Simulator-All-in-One/releases/tag/v0.1.4)** · Every package includes the launcher and all twelve simulators.
+**Current release: [v0.3.0](https://github.com/Karl-Dai/Simulator-All-in-One/releases/tag/v0.3.0)** · Every package includes the launcher and all twelve simulators.
 
 | Platform | Download | Requirements |
 | --- | --- | --- |
-| **macOS · Apple Silicon** | [DMG](https://github.com/Karl-Dai/Simulator-All-in-One/releases/download/v0.1.4/SAIO_0.1.4_darwin-arm64.dmg) · [ZIP](https://github.com/Karl-Dai/Simulator-All-in-One/releases/download/v0.1.4/SAIO_0.1.4_darwin-arm64.zip) | macOS 13.0+ · arm64 |
-| **macOS · Intel** | [DMG](https://github.com/Karl-Dai/Simulator-All-in-One/releases/download/v0.1.4/SAIO_0.1.4_darwin-amd64.dmg) · [ZIP](https://github.com/Karl-Dai/Simulator-All-in-One/releases/download/v0.1.4/SAIO_0.1.4_darwin-amd64.zip) | macOS 13.0+ · x86_64 |
-| **Windows · x64** | [v0.1.4 installer](https://github.com/Karl-Dai/Simulator-All-in-One/releases/download/v0.1.4/SAIO_0.1.4_windows-amd64-setup.exe) | Published format; new builds use a portable EXE |
-| **Linux · x64** | [Self-extracting archive](https://github.com/Karl-Dai/Simulator-All-in-One/releases/download/v0.1.4/SAIO_0.1.4_linux-amd64.run) | Ubuntu 22.04 baseline · glibc 2.35+ |
+| **macOS · Apple Silicon** | [DMG](https://github.com/Karl-Dai/Simulator-All-in-One/releases/download/v0.3.0/SAIO_0.3.0_darwin-arm64.dmg) · [ZIP](https://github.com/Karl-Dai/Simulator-All-in-One/releases/download/v0.3.0/SAIO_0.3.0_darwin-arm64.zip) | macOS 13.0+ · arm64 |
+| **macOS · Intel** | [DMG](https://github.com/Karl-Dai/Simulator-All-in-One/releases/download/v0.3.0/SAIO_0.3.0_darwin-amd64.dmg) · [ZIP](https://github.com/Karl-Dai/Simulator-All-in-One/releases/download/v0.3.0/SAIO_0.3.0_darwin-amd64.zip) | macOS 13.0+ · x86_64 |
+| **Windows · x64** | [Portable EXE](https://github.com/Karl-Dai/Simulator-All-in-One/releases/download/v0.3.0/SAIO_0.3.0_windows-amd64-portable.exe) | Windows x64 · WebView2 required |
+| **Linux · x64** | [Self-extracting archive](https://github.com/Karl-Dai/Simulator-All-in-One/releases/download/v0.3.0/SAIO_0.3.0_linux-amd64.run) | Ubuntu 22.04 baseline · glibc 2.35+ |
 
-[Release notes](https://github.com/Karl-Dai/Simulator-All-in-One/releases/tag/v0.1.4) · [SHA256SUMS](https://github.com/Karl-Dai/Simulator-All-in-One/releases/download/v0.1.4/SHA256SUMS) · [Changelog](CHANGELOG.md)
+[Release notes](https://github.com/Karl-Dai/Simulator-All-in-One/releases/tag/v0.3.0) · [SHA256SUMS](https://github.com/Karl-Dai/Simulator-All-in-One/releases/download/v0.3.0/SHA256SUMS) · [Changelog](CHANGELOG.md)
 
 1. Download the package for your platform and verify its checksum.
-2. Install the suite. On macOS, drag **Simulator All-in-One.app** into Applications.
+2. On macOS, drag **Simulator All-in-One.app** into Applications. On Windows, open the portable EXE directly.
 3. Open **SAIO**, select a protocol and launch the roles you need.
 
 > [!NOTE]

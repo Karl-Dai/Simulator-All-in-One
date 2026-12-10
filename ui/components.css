@@ -1,5 +1,8 @@
+@import url('./glass/material.css');
+
 /* Suite chrome and controls. Protocol layouts and semantic state classes remain
-   owned by each simulator. Root scoping also covers teleported dialogs. */
+   owned by each simulator. Root scoping also covers teleported dialogs.
+   Protocol pages opt into the glass material through the shared classes. */
 :root[data-simlab][data-simlab-theme] body {
   margin: 0;
   background: var(--workspace);

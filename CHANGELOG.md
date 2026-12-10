@@ -2,6 +2,23 @@
 
 Notable changes are documented in English and Chinese, following Keep a Changelog.
 
+## [0.3.0] - 2026-12-10
+
+### Highlights / 亮点
+
+- 主入口和六个协议的十二个角色统一为 Liquid Glass 外观，支持浅色和深色。 / The launcher and all twelve simulators across six protocols share a Liquid Glass interface in light and dark themes.
+- 主入口支持 WebGL 折射。WebGL 不可用时自动使用 CSS 玻璃，系统启用降低透明度时采用不透明背景。 / The launcher uses WebGL refraction with a CSS fallback and switches to opaque surfaces when reduced transparency is enabled.
+- 实时数据表、连接树和日志保留不透明底色，工作区的测点和报文仍清晰可读。 / Live tables, connection trees, and logs keep opaque backgrounds for readable measurements and frames.
+
+### Changed / 改进
+
+- 工具栏、菜单、侧栏和弹窗采用共享外观。IEC101 和 IEC102 的配置页在较窄的窗口中也能操作。 / Toolbars, menus, side panels, and dialogs share their styling. IEC101 and IEC102 configuration panels adapt to narrower windows.
+
+### Fixed / 修复
+
+- 主入口启动失败弹窗关闭后，键盘焦点返回原启动按钮。 / Dismissing a launcher error restores keyboard focus to the launch button.
+- Modbus 共用提示弹窗识别输入法组词，避免将选字时的回车当作提交。 / Shared Modbus prompts distinguish input-method composition from Enter-to-submit.
+
 ## [0.2.2] - 2026-12-09
 
 ### Highlights / 亮点

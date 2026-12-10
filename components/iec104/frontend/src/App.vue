@@ -278,14 +278,14 @@ provide('resetWorkspaceView', resetWorkspaceView)
 
 <template>
   <div
-    :class="['app-layout', { 'log-expanded': logExpanded }]"
+    :class="['app-layout', 'sl-backdrop', { 'log-expanded': logExpanded }]"
     :style="{
       '--tree-w': treeWidth + 'px',
       '--panel-w': panelWidth + 'px',
       '--log-h': logHeight + 'px',
     }"
   >
-    <header class="toolbar-area">
+    <header class="toolbar-area sl-glass">
       <Toolbar />
     </header>
 
@@ -397,8 +397,6 @@ provide('resetWorkspaceView', resetWorkspaceView)
 
 .toolbar-area {
   grid-area: toolbar;
-  background: var(--c-base);
-  border-bottom: 1px solid var(--c-surface0);
 }
 
 .tree-area {

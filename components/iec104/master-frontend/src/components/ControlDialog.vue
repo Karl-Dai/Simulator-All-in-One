@@ -300,8 +300,8 @@ const caSelectValue = computed<number>({
 <template>
   <Teleport to="body">
     <Transition name="dialog-pop">
-    <div v-if="visible" v-modal="close" class="modal-backdrop dialog-blur" @mousedown.self="close" @keydown="handleKeydown">
-      <div class="modal-box">
+    <div v-if="visible" v-modal="close" class="modal-backdrop sl-scrim" @mousedown.self="close" @keydown="handleKeydown">
+      <div class="modal-box sl-glass-strong">
         <div class="modal-title">{{ t('control.title') }}</div>
         <div class="modal-body">
           <fieldset class="form-fields" :disabled="sending">
@@ -443,7 +443,7 @@ const caSelectValue = computed<number>({
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55);
+
   display: flex;
   align-items: center;
   justify-content: center;
@@ -451,8 +451,8 @@ const caSelectValue = computed<number>({
 }
 
 .modal-box {
-  background: var(--bg-app);
-  border: 1px solid var(--border-strong);
+
+
   border-radius: var(--radius-lg);
   padding: 20px;
   width: 520px;
@@ -463,7 +463,7 @@ const caSelectValue = computed<number>({
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  box-shadow: var(--shadow-lg);
+
 }
 
 .modal-title {

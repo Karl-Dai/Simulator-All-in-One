@@ -270,14 +270,14 @@ provide('resetWorkspaceView', resetWorkspaceView)
 
 <template>
   <div
-    :class="['app-layout', { 'log-expanded': logExpanded }]"
+    :class="['app-layout', 'sl-backdrop', { 'log-expanded': logExpanded }]"
     :style="{
       gridTemplateRows: gridRows,
       '--tree-w': treeWidth + 'px',
       '--panel-w': panelWidth + 'px',
     }"
   >
-    <header class="toolbar-area">
+    <header class="toolbar-area sl-glass">
       <Toolbar ref="toolbarRef" />
       <div class="suite-foundation">
         <StatusBadge :label="connectionStatus.label" :tone="connectionStatus.tone" :busy="connectionStatus.busy"
@@ -378,8 +378,6 @@ provide('resetWorkspaceView', resetWorkspaceView)
 
 .toolbar-area {
   grid-area: toolbar;
-  background: var(--c-base);
-  border-bottom: 1px solid var(--c-surface0);
 }
 
 .tree-area {

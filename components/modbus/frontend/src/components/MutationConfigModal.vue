@@ -113,8 +113,8 @@ function handleBackdropClick(e: MouseEvent) {
 
 <template>
   <Teleport to="body">
-    <div v-if="show" v-modal="() => emit('close')" class="modal-backdrop" @click="handleBackdropClick">
-      <div class="modal">
+    <div v-if="show" v-modal="() => emit('close')" class="modal-backdrop sl-scrim" @click="handleBackdropClick">
+      <div class="modal sl-glass-strong">
         <div class="modal-header">
           <span class="modal-title">{{ title }}</span>
           <button class="btn-close" @click="$emit('close')">×</button>
@@ -167,8 +167,8 @@ function handleBackdropClick(e: MouseEvent) {
 </template>
 
 <style scoped>
-.modal-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.6); display: flex; align-items: center; justify-content: center; z-index: 1000; }
-.modal { background: var(--c-base); border: 1px solid var(--c-surface1); border-radius: 8px; width: 380px; max-width: 90vw; max-height: 90vh; overflow-y: auto; }
+.modal-backdrop { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 1000; }
+.modal { border-radius: 8px; width: 380px; max-width: 90vw; max-height: 90vh; overflow-y: auto; }
 .modal-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--c-surface0); }
 .modal-title { font-size: 15px; font-weight: 600; color: var(--c-text); }
 .btn-close { background: none; border: none; color: var(--c-overlay0); font-size: 20px; cursor: pointer; padding: 0 4px; line-height: 1; }

@@ -46,6 +46,9 @@ body {
   align-items: center;
   gap: 20px;
   padding: 10px 16px;
+}
+
+.topbar:not(.sl-glass) {
   background: var(--panel);
   border-bottom: 1px solid var(--border);
 }
@@ -128,10 +131,13 @@ body {
 }
 
 .panel {
-  background: var(--panel);
-  border: 1px solid var(--border);
   border-radius: 8px;
   padding: 12px 14px;
+}
+
+.panel:not(.sl-glass) {
+  background: var(--panel);
+  border: 1px solid var(--border);
 }
 
 .panel h2 {

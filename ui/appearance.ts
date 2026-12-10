@@ -1,3 +1,4 @@
+import { initGlassCapability } from './glass/capability'
 import {
   DEFAULT_APPEARANCE,
   parseAppearance,
@@ -30,6 +31,7 @@ export function startAppearanceSync(
 ): AppearanceSync {
   activeSyncs.get(document)?.()
   const root = document.documentElement
+  const stopGlass = initGlassCapability()
   const media = window.matchMedia('(prefers-color-scheme: dark)')
   let current: AppearanceV1 = { ...DEFAULT_APPEARANCE }
   let lastLocale: ResolvedLocale | undefined
@@ -111,6 +113,7 @@ export function startAppearanceSync(
     document.removeEventListener('visibilitychange', visibility)
     window.removeEventListener('languagechange', apply)
     window.removeEventListener('pagehide', dispose)
+    stopGlass()
     if (activeSyncs.get(document) === dispose) activeSyncs.delete(document)
   }
 

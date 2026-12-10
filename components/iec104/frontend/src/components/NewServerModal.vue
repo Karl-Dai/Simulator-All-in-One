@@ -110,8 +110,8 @@ async function submit() {
 <template>
   <Teleport to="body">
     <Transition name="dialog-pop">
-    <div v-if="visible" v-modal="close" class="modal-overlay dialog-blur">
-      <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="new-server-title" :aria-busy="pending">
+    <div v-if="visible" v-modal="close" class="modal-overlay sl-scrim">
+      <div class="modal-box sl-glass-strong" role="dialog" aria-modal="true" aria-labelledby="new-server-title" :aria-busy="pending">
         <div id="new-server-title" class="modal-title">{{ t('newServer.title') }}</div>
         <fieldset class="modal-body" :disabled="pending">
           <div class="modal-field">
@@ -213,15 +213,15 @@ async function submit() {
 .modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55);
+
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 1000;
 }
 .modal-box {
-  background: var(--c-base);
-  border: 1px solid var(--c-surface1);
+
+
   border-radius: 8px;
   padding: 20px;
   min-width: 300px;
@@ -232,7 +232,7 @@ async function submit() {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+
 }
 .modal-title {
   flex-shrink: 0;

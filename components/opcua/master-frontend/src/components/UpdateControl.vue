@@ -134,8 +134,8 @@ onUnmounted(() => { stopped = true; unlisten?.(); if (timer) clearInterval(timer
       <span role="status" aria-live="polite">{{ label }}</span>
     </button>
     <Teleport to="body">
-      <div v-if="visible && update" class="update-backdrop" @mousedown.self="close" @keydown="onKey">
-        <div ref="dialog" class="update-dialog" role="dialog" aria-modal="true" aria-labelledby="update-title"
+      <div v-if="visible && update" class="update-backdrop sl-scrim" @mousedown.self="close" @keydown="onKey">
+        <div ref="dialog" class="update-dialog sl-glass-strong" role="dialog" aria-modal="true" aria-labelledby="update-title"
           tabindex="-1" :aria-busy="busy">
           <h2 id="update-title">{{ t('update.title', { version: update.version }) }}</h2>
           <p>{{ t('update.verified') }}</p>
@@ -157,8 +157,8 @@ onUnmounted(() => { stopped = true; unlisten?.(); if (timer) clearInterval(timer
 
 <style scoped>
 .update-error { color: var(--c-red); overflow-wrap: anywhere; }
-.update-backdrop { position: fixed; inset: 0; z-index: 1800; background: rgba(0, 0, 0, .6); display: flex; align-items: center; justify-content: center; }
-.update-dialog { width: 560px; max-width: 90vw; max-height: 85vh; overflow-y: auto; background: var(--c-base); color: var(--c-text); border: 1px solid var(--c-surface1); border-radius: 8px; padding: 20px; }
+.update-backdrop { position: fixed; inset: 0; z-index: 1800;  display: flex; align-items: center; justify-content: center; }
+.update-dialog { width: 560px; max-width: 90vw; max-height: 85vh; overflow-y: auto;  color: var(--c-text);  border-radius: 8px; padding: 20px; }
 .update-dialog h2 { font-size: 16px; margin-bottom: 12px; }
 .update-dialog p { font-size: 13px; line-height: 1.6; margin-bottom: 12px; }
 .update-note { color: var(--c-yellow); }

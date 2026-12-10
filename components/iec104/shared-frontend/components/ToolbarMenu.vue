@@ -107,7 +107,7 @@ onBeforeUnmount(() => {
     {{ label }}<svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="m3 4.5 3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" /></svg>
   </button>
   <Teleport to="body">
-    <div v-show="open" ref="menu" class="toolbar-menu" :id="`${id}-menu`" role="menu"
+    <div v-show="open" ref="menu" class="toolbar-menu sl-glass-strong" :id="`${id}-menu`" role="menu"
       :aria-labelledby="`${id}-trigger`" :aria-busy="loading" :style="position" @keydown="menuKeydown">
       <button v-if="backLabel" type="button" role="menuitem" tabindex="-1" class="menu-back" :aria-label="backLabel" @click="emit('back')">
         <span aria-hidden="true">←</span> {{ backLabel }}
@@ -127,8 +127,8 @@ onBeforeUnmount(() => {
 .toolbar-menu {
   position: fixed; z-index: 1100; min-width: 170px; max-width: calc(100vw - 16px);
   max-height: calc(100vh - 16px); overflow-y: auto; padding: 4px;
-  border: 1px solid var(--c-surface1); border-radius: 6px;
-  background: var(--c-base); color: var(--c-text); box-shadow: 0 6px 18px rgb(0 0 0 / 28%);
+  border-radius: 6px;
+  color: var(--c-text);
 }
 .toolbar-menu button {
   display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; text-align: left; background: transparent; color: inherit;

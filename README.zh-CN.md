@@ -36,19 +36,19 @@ Simulator All-in-One（**SAIO**，原 SimLab Desktop）集成 IEC 60870-5-101/10
 
 ## 下载
 
-**当前版本：[v0.1.4](https://github.com/Karl-Dai/Simulator-All-in-One/releases/tag/v0.1.4)** · 每份安装包都包含入口和全部十二个模拟器。
+**当前版本：[v0.3.0](https://github.com/Karl-Dai/Simulator-All-in-One/releases/tag/v0.3.0)** · 每份安装包都包含入口和全部十二个模拟器。
 
 | 平台 | 下载 | 运行要求 |
 | --- | --- | --- |
-| **macOS · Apple Silicon** | [DMG 安装包](https://github.com/Karl-Dai/Simulator-All-in-One/releases/download/v0.1.4/SAIO_0.1.4_darwin-arm64.dmg) · [ZIP 归档](https://github.com/Karl-Dai/Simulator-All-in-One/releases/download/v0.1.4/SAIO_0.1.4_darwin-arm64.zip) | macOS 13.0+ · arm64 |
-| **macOS · Intel** | [DMG 安装包](https://github.com/Karl-Dai/Simulator-All-in-One/releases/download/v0.1.4/SAIO_0.1.4_darwin-amd64.dmg) · [ZIP 归档](https://github.com/Karl-Dai/Simulator-All-in-One/releases/download/v0.1.4/SAIO_0.1.4_darwin-amd64.zip) | macOS 13.0+ · x86_64 |
-| **Windows · x64** | [v0.1.4 安装包](https://github.com/Karl-Dai/Simulator-All-in-One/releases/download/v0.1.4/SAIO_0.1.4_windows-amd64-setup.exe) | 已发布的旧格式；后续构建使用便携 EXE |
-| **Linux · x64** | [自解压安装包](https://github.com/Karl-Dai/Simulator-All-in-One/releases/download/v0.1.4/SAIO_0.1.4_linux-amd64.run) | 以 Ubuntu 22.04 为基准 · glibc 2.35+ |
+| **macOS · Apple Silicon** | [DMG 安装包](https://github.com/Karl-Dai/Simulator-All-in-One/releases/download/v0.3.0/SAIO_0.3.0_darwin-arm64.dmg) · [ZIP 归档](https://github.com/Karl-Dai/Simulator-All-in-One/releases/download/v0.3.0/SAIO_0.3.0_darwin-arm64.zip) | macOS 13.0+ · arm64 |
+| **macOS · Intel** | [DMG 安装包](https://github.com/Karl-Dai/Simulator-All-in-One/releases/download/v0.3.0/SAIO_0.3.0_darwin-amd64.dmg) · [ZIP 归档](https://github.com/Karl-Dai/Simulator-All-in-One/releases/download/v0.3.0/SAIO_0.3.0_darwin-amd64.zip) | macOS 13.0+ · x86_64 |
+| **Windows · x64** | [便携 EXE](https://github.com/Karl-Dai/Simulator-All-in-One/releases/download/v0.3.0/SAIO_0.3.0_windows-amd64-portable.exe) | Windows x64 · 需要 WebView2 |
+| **Linux · x64** | [自解压安装包](https://github.com/Karl-Dai/Simulator-All-in-One/releases/download/v0.3.0/SAIO_0.3.0_linux-amd64.run) | 以 Ubuntu 22.04 为基准 · glibc 2.35+ |
 
-[发布说明](https://github.com/Karl-Dai/Simulator-All-in-One/releases/tag/v0.1.4) · [SHA256 校验表](https://github.com/Karl-Dai/Simulator-All-in-One/releases/download/v0.1.4/SHA256SUMS) · [更新记录](CHANGELOG.md)
+[发布说明](https://github.com/Karl-Dai/Simulator-All-in-One/releases/tag/v0.3.0) · [SHA256 校验表](https://github.com/Karl-Dai/Simulator-All-in-One/releases/download/v0.3.0/SHA256SUMS) · [更新记录](CHANGELOG.md)
 
 1. 下载对应平台的安装包，核对 SHA256 校验值。
-2. 安装套件；macOS 用户将 **Simulator All-in-One.app** 拖入“应用程序”。
+2. macOS 用户将 **Simulator All-in-One.app** 拖入“应用程序”。Windows 用户直接打开便携 EXE。
 3. 打开 **SAIO**，选择协议，再打开需要的主站、从站或服务端。
 
 > [!NOTE]

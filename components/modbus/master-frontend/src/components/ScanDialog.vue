@@ -138,8 +138,8 @@ async function addRegisterGroups() {
 
 <template>
   <Teleport to="body">
-    <div class="modal-backdrop" @pointerdown.self.left="close">
-      <div class="modal-box scan-dialog" v-modal="close" role="dialog" aria-modal="true" :aria-label="t('scanDialog.title')">
+    <div class="modal-backdrop sl-scrim" @pointerdown.self.left="close">
+      <div class="modal-box scan-dialog sl-glass-strong" v-modal="close" role="dialog" aria-modal="true" :aria-label="t('scanDialog.title')">
         <div class="modal-title">{{ t('scanDialog.title') }}</div>
 
         <p v-if="error" class="scan-error" role="alert">{{ error }}<br>{{ t('scanDialog.failureHint') }}</p>
@@ -272,8 +272,8 @@ async function addRegisterGroups() {
 </template>
 
 <style scoped>
-.modal-backdrop { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center; z-index: 1000; }
-.modal-box { background: var(--c-base); border: 1px solid var(--c-surface1); border-radius: 8px; width: 520px; max-width: calc(100vw - 32px); max-height: 80vh; display: flex; flex-direction: column; }
+.modal-backdrop { position: fixed; top: 0; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: center; z-index: 1000; }
+.modal-box { border-radius: 8px; width: 520px; max-width: calc(100vw - 32px); max-height: 80vh; display: flex; flex-direction: column; }
 .modal-title { padding: 12px 16px; font-size: 14px; font-weight: 600; color: var(--c-text); border-bottom: 1px solid var(--c-surface0); }
 .modal-footer { padding: 8px 16px; border-top: 1px solid var(--c-surface0); display: flex; justify-content: flex-end; }
 

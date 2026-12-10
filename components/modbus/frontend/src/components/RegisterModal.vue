@@ -140,8 +140,8 @@ function handleBackdropClick(e: MouseEvent) {
 
 <template>
   <Teleport to="body">
-    <div v-if="show" v-modal="() => emit('close')" class="modal-backdrop" @click="handleBackdropClick">
-      <div class="modal">
+    <div v-if="show" v-modal="() => emit('close')" class="modal-backdrop sl-scrim" @click="handleBackdropClick">
+      <div class="modal sl-glass-strong">
         <!-- Header -->
         <div class="modal-header">
           <span class="modal-title">{{ modalTitle }}</span>
@@ -224,7 +224,6 @@ function handleBackdropClick(e: MouseEvent) {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.6);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -232,8 +231,6 @@ function handleBackdropClick(e: MouseEvent) {
 }
 
 .modal {
-  background: var(--c-base);
-  border: 1px solid var(--c-surface1);
   border-radius: 8px;
   width: 420px;
   max-width: 90vw;

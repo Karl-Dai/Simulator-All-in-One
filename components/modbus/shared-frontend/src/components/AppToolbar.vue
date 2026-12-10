@@ -66,7 +66,7 @@ watch(() => props.busy, busy => { if (busy) openMenu.value = null })
 </script>
 
 <template>
-  <div class="app-toolbar" :aria-busy="busy">
+  <div class="app-toolbar sl-glass" :aria-busy="busy">
     <div class="toolbar-menu-row">
       <div ref="menubar" class="toolbar-menubar" role="menubar" :aria-label="t('toolbar.mainMenu')">
         <ToolbarMenu v-for="menu in menus" :key="menu.id" v-bind="menu"

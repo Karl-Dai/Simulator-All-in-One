@@ -375,9 +375,9 @@ const gridRows = computed(() => `${viewportWidth.value <= 900 ? 'auto minmax(280
 </script>
 
 <template>
-  <div class="app-layout" :class="{ 'resizing-tree': resizingTree }"
+  <div class="app-layout sl-backdrop" :class="{ 'resizing-tree': resizingTree }"
     :style="{ gridTemplateRows: gridRows, gridTemplateColumns: `${treeWidth}px 8px minmax(0, 1fr) 320px` }">
-    <header class="toolbar-area">
+    <header class="toolbar-area sl-glass">
       <Toolbar />
     </header>
 
@@ -488,8 +488,6 @@ body {
 
 .toolbar-area {
   grid-area: toolbar;
-  background: var(--c-base);
-  border-bottom: 1px solid var(--c-surface0);
 }
 
 .tree-area {

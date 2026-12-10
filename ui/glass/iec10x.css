@@ -1,0 +1,31 @@
+.app.sl-backdrop > .topbar {
+  margin: 8px 16px 0;
+  border-radius: var(--radius-glass);
+}
+
+:root[data-simlab]:not([data-simlab-glass='off']) .app.sl-backdrop > .topbar.sl-glass {
+  background: var(--glass-bg);
+}
+
+.app.sl-backdrop :is(.config, .ops).sl-glass {
+  border-radius: var(--radius-glass);
+}
+
+@media (max-width: 800px) {
+  .app.sl-backdrop {
+    min-width: 0;
+  }
+
+  .app.sl-backdrop > .topbar {
+    flex-wrap: wrap;
+    gap: 8px 16px;
+  }
+
+  .app.sl-backdrop .body {
+    grid-template-columns: minmax(180px, 36%) minmax(0, 1fr);
+  }
+
+  .app.sl-backdrop .ops {
+    flex-wrap: wrap;
+  }
+}

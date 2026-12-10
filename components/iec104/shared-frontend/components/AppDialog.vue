@@ -39,8 +39,8 @@ function confirmFromInput(event: KeyboardEvent) {
 <template>
   <Teleport to="body">
     <Transition name="dialog-pop">
-    <div v-if="state.visible" v-modal="dialogCancel" class="dialog-backdrop dialog-blur" @mousedown.self="dialogCancel">
-      <div class="dialog" :class="{ 'dialog--alert': state.mode === 'alert' }" role="dialog" aria-modal="true">
+    <div v-if="state.visible" v-modal="dialogCancel" class="dialog-backdrop sl-scrim" @mousedown.self="dialogCancel">
+      <div class="dialog sl-glass-strong" :class="{ 'dialog--alert': state.mode === 'alert' }" role="dialog" aria-modal="true">
         <div class="dialog-header">
           <span class="dialog-title">{{ state.title }}</span>
         </div>
@@ -77,7 +77,7 @@ function confirmFromInput(event: KeyboardEvent) {
 .dialog-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55);
+
   display: flex;
   align-items: center;
   justify-content: center;
@@ -85,15 +85,15 @@ function confirmFromInput(event: KeyboardEvent) {
 }
 
 .dialog {
-  background: var(--bg-app);
-  border: 1px solid var(--border-strong);
+
+
   border-radius: var(--radius-lg);
   width: 360px;
   max-width: 90vw;
   max-height: 90vh;
   display: flex;
   flex-direction: column;
-  box-shadow: var(--shadow-lg);
+
 }
 
 .dialog--alert {

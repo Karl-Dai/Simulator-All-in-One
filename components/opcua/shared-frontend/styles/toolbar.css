@@ -68,7 +68,7 @@
 }
 
 .toolbar-btn:hover:not(:disabled) {
-  background: var(--c-surface0);
+  background: var(--glass-control-hover, var(--c-surface0));
 }
 
 .toolbar-btn:disabled {

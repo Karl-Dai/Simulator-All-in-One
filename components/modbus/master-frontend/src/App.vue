@@ -123,7 +123,7 @@ provide('workspaceReplaced', workspaceReplaced)
 </script>
 
 <template>
-  <div :class="['app-layout', { 'log-expanded': logExpanded }]">
+  <div :class="['app-layout', 'sl-backdrop', { 'log-expanded': logExpanded }]">
     <header class="toolbar-area">
       <Toolbar />
       <div class="suite-foundation">
@@ -207,8 +207,6 @@ body {
 
 .toolbar-area {
   grid-area: toolbar;
-  background: var(--c-base);
-  border-bottom: 1px solid var(--c-surface0);
 }
 
 .tree-area {

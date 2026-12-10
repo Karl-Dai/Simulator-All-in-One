@@ -126,8 +126,8 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="app-layout">
-    <header class="toolbar-area">
+  <div class="app-layout sl-backdrop">
+    <header class="toolbar-area sl-glass">
       <Toolbar />
     </header>
     <aside class="tree-area">
@@ -214,8 +214,6 @@ body {
 
 .toolbar-area {
   grid-area: toolbar;
-  background: var(--c-base);
-  border-bottom: 1px solid var(--c-surface0);
 }
 
 .tree-area {

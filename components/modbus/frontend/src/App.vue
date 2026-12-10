@@ -128,7 +128,7 @@ onBeforeUnmount(() => { window.removeEventListener('resize', resizeWorkspace); s
 </script>
 
 <template>
-  <div class="app-layout" :style="{
+  <div class="app-layout sl-backdrop" :style="{
     gridTemplateColumns: `${treeWidth}px 4px minmax(240px, 1fr) 4px ${panelWidth}px`,
     gridTemplateRows: `auto minmax(0, 1fr) ${logExpanded ? '4px' : '0px'} ${logExpanded ? logHeight + 'px' : '32px'}`,
   }">
@@ -200,8 +200,6 @@ body {
 
 .toolbar-area {
   grid-area: toolbar;
-  background: var(--c-base);
-  border-bottom: 1px solid var(--c-surface0);
 }
 
 .tree-area {

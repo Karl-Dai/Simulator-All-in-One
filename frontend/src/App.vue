@@ -12,7 +12,6 @@ import {
   ArrowUpRight,
   Boxes,
   Cable,
-  Check,
   Gauge,
   Info,
   Settings2,
@@ -24,7 +23,6 @@ import {
   RefreshCw,
   Star,
   Sun,
-  X,
 } from "@lucide/vue";
 import { backend } from "./bridge";
 import { locale, resolveLocale, roleLabel, t } from "./i18n";
@@ -32,6 +30,13 @@ import { PRODUCT_NAME, PRODUCT_SHORT_NAME, PRODUCT_REPOSITORY, PRODUCT_SUMMARY_E
 import type { Language, Preferences, RoleState, Snapshot } from "./types";
 import StatusBadge from "../../ui/components/StatusBadge.vue";
 import ErrorNotice from "../../ui/components/ErrorNotice.vue";
+import SlToast from "../../ui/components/SlToast.vue";
+import GlassLayer from "../../ui/glass/GlassLayer.vue";
+import GlassLens from "../../ui/glass/GlassLens.vue";
+import { glassMode } from "../../ui/glass/capability";
+
+const glassSnapshotExclusions =
+  "canvas, [data-glass-host], .protocol-card, .topbar, .workspace-footer, .workspace-summary";
 
 const protocols = [
   {
@@ -76,6 +81,7 @@ const error = ref("");
 const notice = ref("");
 const errorPanel = ref<HTMLElement | null>(null);
 let previousFocus: HTMLElement | null = null;
+let pendingOpener: HTMLElement | null = null;
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
 const roleTotal = computed(() => snapshot.value?.roles.length || 12);
@@ -156,7 +162,9 @@ async function refresh() {
 }
 async function launch(role: RoleState) {
   if (busy.value.has(role.id)) return;
+  const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   if (!role.ready) {
+    pendingOpener = opener;
     error.value = role.error || t("error.notReady");
     return;
   }
@@ -173,6 +181,7 @@ async function launch(role: RoleState) {
     if (snapshot.value)
       snapshot.value.preferences.recent[role.id] = new Date().toISOString();
   } catch (cause) {
+    pendingOpener = opener;
     error.value = message(cause);
   } finally {
     const next = new Set(busy.value);
@@ -245,10 +254,16 @@ function setLocale(value: Language) {
 }
 watch(error, async (value, previous) => {
   if (value) {
-    if (!previous) previousFocus = document.activeElement as HTMLElement | null;
+    if (!previous) {
+      previousFocus = pendingOpener ?? (document.activeElement as HTMLElement | null);
+    }
+    pendingOpener = null;
     await nextTick();
     if (error.value) errorPanel.value?.querySelector<HTMLButtonElement>("button")?.focus();
-  } else if (previousFocus?.isConnected) previousFocus.focus();
+  } else {
+    await nextTick();
+    if (previousFocus?.isConnected) previousFocus.focus();
+  }
 });
 function trapErrorFocus(event: KeyboardEvent) {
   if (event.key === "Tab") {
@@ -261,31 +276,46 @@ onMounted(refresh);
 </script>
 
 <template>
-  <div class="shell">
-    <header class="topbar">
+  <div class="shell sl-backdrop">
+    <header class="topbar sl-glass">
       <div class="brand" :title="`${PRODUCT_NAME} (${PRODUCT_SHORT_NAME})`"><Boxes :size="20" aria-hidden="true" /><strong>{{ PRODUCT_SHORT_NAME }}</strong></div>
-      <nav :aria-label="t('nav.main')">
-        <button :class="{ selected: page === 'all' }" :aria-current="page === 'all' ? 'page' : undefined" @click="page = 'all'">
-          {{ t("nav.all") }}<span class="nav-count">{{ roleTotal }}</span>
+      <nav
+        class="sl-glass"
+        :aria-label="t('nav.main')"
+        :data-glass-host="glassMode === 'webgl' ? '' : undefined"
+      >
+        <GlassLens v-if="glassMode === 'webgl'" :value="page === 'about' ? null : page" />
+        <button
+          data-glass-option=""
+          :class="{ selected: page === 'all' }"
+          :aria-current="page === 'all' ? 'page' : undefined"
+          @click="page = 'all'"
+        >
+          <span v-if="page === 'all'" data-glass-highlight="" class="nav-highlight" aria-hidden="true" />
+          <span class="nav-label">{{ t("nav.all") }}<span class="nav-count">{{ roleTotal }}</span></span>
         </button>
         <button
+          data-glass-option=""
           :class="{ selected: page === 'favorites' }"
           :aria-current="page === 'favorites' ? 'page' : undefined"
           @click="page = 'favorites'"
         >
-          {{ t("nav.favorites") }}
-          <Star
-            v-if="favoriteCount"
-            class="nav-star"
-            :size="11"
-            aria-hidden="true"
-          />
-          <span v-if="favoriteCount" class="nav-count">{{ favoriteCount }}</span>
+          <span v-if="page === 'favorites'" data-glass-highlight="" class="nav-highlight" aria-hidden="true" />
+          <span class="nav-label">
+            {{ t("nav.favorites") }}
+            <Star
+              v-if="favoriteCount"
+              class="nav-star"
+              :size="11"
+              aria-hidden="true"
+            />
+            <span v-if="favoriteCount" class="nav-count">{{ favoriteCount }}</span>
+          </span>
         </button>
       </nav>
       <div class="topbar-right">
         <button
-          class="icon-button about-link"
+          class="icon-button about-link sl-glass"
           :class="{ selected: page === 'about' }"
           :aria-label="t('about.entry')"
           :title="t('about.entry')"
@@ -303,16 +333,16 @@ onMounted(refresh);
             <h1>{{ t(page === 'favorites' ? 'nav.favorites' : 'grid.section') }}</h1>
             <p>{{ t('workspace.hint') }}</p>
           </div>
-          <span class="workspace-summary">{{ t('workspace.count', { n: visibleProtocols.length, m: page === 'favorites' ? favoriteCount : roleTotal }) }}</span>
+          <span class="workspace-summary sl-glass">{{ t('workspace.count', { n: visibleProtocols.length, m: page === 'favorites' ? favoriteCount : roleTotal }) }}</span>
         </div>
         <div
           v-if="page === 'favorites' && !favoriteCount && !loading"
-          class="empty-state"
+          class="empty-state sl-glass"
         >
           <Star :size="28" aria-hidden="true" />
           <h2>{{ t("empty.title") }}</h2>
           <p>{{ t("empty.body") }}</p>
-          <button class="ghost-button" @click="page = 'all'">
+          <button class="ghost-button sl-glass" @click="page = 'all'">
             {{ t("empty.browse") }} <ArrowUpRight :size="14" aria-hidden="true" />
           </button>
         </div>
@@ -321,11 +351,21 @@ onMounted(refresh);
           <article
             v-for="protocol in visibleProtocols"
             :key="protocol.id"
-            class="protocol-card"
+            class="protocol-card sl-glass"
             :data-protocol="protocol.id"
+            :data-glass-host="glassMode === 'webgl' ? '' : undefined"
           >
+            <GlassLayer
+              v-if="glassMode === 'webgl'"
+              material="clear"
+              :tint="0.64"
+              :blur="14"
+              :except="glassSnapshotExclusions"
+              :swell="false"
+              :pull="false"
+            />
             <div class="card-head">
-              <span class="protocol-symbol">
+              <span class="protocol-symbol sl-glass">
                 <component
                   :is="protocol.icon"
                   :size="19"
@@ -417,7 +457,7 @@ onMounted(refresh);
           · {{ t("about.fullUpdate") }}
         </p>
         <h2 class="section-title">{{ t("about.components") }}</h2>
-        <div class="component-table">
+        <div class="component-table sl-flat">
           <div v-for="role in snapshot?.roles ?? []" :key="role.id">
             <span>{{ role.product }}</span
             ><span :class="{ 'component-error': !role.ready }">{{
@@ -427,14 +467,14 @@ onMounted(refresh);
         </div>
         <div class="theme-setting">
           <div><strong>{{ t('settings.language') }}</strong></div>
-          <button class="lang-button ghost-button" :disabled="languageBusy" :aria-busy="languageBusy" :aria-label="t('lang.aria', { label: languageLabel })" @click="cycleLanguage">{{ languageLabel }}<span>{{ languageBadge }}</span></button>
+          <button class="lang-button ghost-button sl-glass" :disabled="languageBusy" :aria-busy="languageBusy" :aria-label="t('lang.aria', { label: languageLabel })" @click="cycleLanguage">{{ languageLabel }}<span>{{ languageBadge }}</span></button>
         </div>
         <div class="theme-setting">
           <div>
             <strong>{{ t("about.themeTitle") }}</strong>
             <p>{{ t("about.themeHint") }}</p>
           </div>
-          <div class="theme-options" :aria-label="t('about.themeAria')">
+          <div class="theme-options sl-glass" :aria-label="t('about.themeAria')">
             <button
               v-for="option in [
                 { id: 'system', label: t('theme.system'), icon: Monitor },
@@ -457,7 +497,7 @@ onMounted(refresh);
         <p class="about-copyright">{{ t("about.copyright") }} <a :href="PRODUCT_REPOSITORY" target="_blank" rel="noopener noreferrer">{{ PRODUCT_SHORT_NAME }} · GitHub</a></p>
       </div>
     </main>
-    <footer class="workspace-footer">
+    <footer class="workspace-footer sl-glass">
       <span>{{ t('workspace.independent') }}</span>
       <button class="readiness" :class="{ incomplete: !loading && readyCount < roleTotal }" :disabled="loading" :title="t('readiness.title')" @click="refresh">
         <LoaderCircle v-if="loading" class="spin" :size="13" aria-hidden="true" />
@@ -465,25 +505,39 @@ onMounted(refresh);
         {{ loading ? t('readiness.checking') : t('readiness.ready', {ready: readyCount, total: roleTotal}) }}
       </button>
     </footer>
-    <div v-if="notice" class="toast" role="status">
-      <Check :size="16" aria-hidden="true" />{{ notice
-      }}<button :aria-label="t('toast.close')" @click="notice = ''">
-        <X :size="14" aria-hidden="true" />
-      </button>
-    </div>
+    <SlToast
+      class="launcher-toast"
+      :open="Boolean(notice)"
+      :message="notice"
+      tone="success"
+      :close-label="t('toast.close')"
+      :except="glassSnapshotExclusions"
+      webgl
+      @close="notice = ''"
+    />
     <div
       v-if="error"
-      class="error-backdrop"
+      class="error-backdrop sl-scrim"
       @keydown.esc="error = ''"
       @keydown="trapErrorFocus"
     >
       <section
         ref="errorPanel"
-        class="error-dialog"
+        class="error-dialog sl-glass-strong"
+        :data-glass-host="glassMode === 'webgl' ? '' : undefined"
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="error-title"
       >
+        <GlassLayer
+          v-if="glassMode === 'webgl'"
+          material="clear"
+          :tint="0.78"
+          :blur="16"
+          :except="glassSnapshotExclusions"
+          :swell="false"
+          :pull="false"
+        />
         <div class="error-icon"><Info :size="22" aria-hidden="true" /></div>
         <h2 id="error-title">{{ t("error.title") }}</h2>
         <ErrorNotice :message="error" :close-label="t('error.dismiss')" @close="error = ''" />

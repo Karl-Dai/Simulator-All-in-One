@@ -12,8 +12,8 @@ it('delegates arguments/options to the SDK and drains a pending Tauri write with
  const saving = new Promise<void>(resolve => { complete = resolve })
  const never = new Promise<void>(() => {})
  sdkInvoke.mockImplementation((command: string) => command === 'replace_connection' ? saving : never)
- const { invoke } = await import('../src/simlab-ui/configInvoke')
- const registry = await import('../src/simlab-ui/configClose')
+ const { invoke } = await import('simlab-ui/configInvoke')
+ const registry = await import('simlab-ui/configClose')
  const args = { protocol: 'V3' }; const options = { headers: { 'X-Test': 'test' } }
  const write = invoke('replace_connection', args, options)
  void invoke('read_data'); void invoke('connect_substation')

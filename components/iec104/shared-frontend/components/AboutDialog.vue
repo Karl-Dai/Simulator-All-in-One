@@ -26,8 +26,8 @@ onMounted(async () => {
 <template>
   <Teleport to="body">
     <Transition name="dialog-pop">
-    <div v-if="visible" v-modal="() => emit('close')" class="about-backdrop dialog-blur" @mousedown.self="emit('close')">
-      <div class="about-box" role="dialog" aria-modal="true">
+    <div v-if="visible" v-modal="() => emit('close')" class="about-backdrop sl-scrim" @mousedown.self="emit('close')">
+      <div class="about-box sl-glass-strong" role="dialog" aria-modal="true">
         <div class="about-header">
           <div class="about-title">{{ APP_NAME }}</div>
           <div class="about-version">{{ isSimLabSuite ? 'SAIO ' : '' }}v{{ version || '—' }}</div>
@@ -70,7 +70,7 @@ onMounted(async () => {
 .about-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55);
+
   display: flex;
   align-items: center;
   justify-content: center;
@@ -80,12 +80,12 @@ onMounted(async () => {
   max-height: 90vh;
   display: flex;
   flex-direction: column;
-  background: var(--c-base);
-  border: 1px solid var(--c-surface1);
+
+
   border-radius: 8px;
   width: 420px;
   max-width: 90vw;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+
 }
 .about-header {
   flex-shrink: 0;

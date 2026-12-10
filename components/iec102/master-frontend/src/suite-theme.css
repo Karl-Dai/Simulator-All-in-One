@@ -1,3 +1,5 @@
+@import 'simlab-ui/glass/iec10x.css';
+
 /* 套件外观：共享 tokens 提供浅/深两套变量，这里映射到组件自有变量名。
    --text/--muted/--accent-hover 由共享 tokens 直接定义，不要在此自引用覆盖。 */
 :root[data-simlab] {

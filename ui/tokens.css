@@ -28,6 +28,28 @@
   --green-surface: #f0f8f2;
   --focus: #2563eb;
   --shadow: #00000008;
+
+  /* Liquid Glass tokens (light) */
+  --backdrop: #eef0f3;
+  --backdrop-tint-a: rgb(120 150 220 / 0.16);
+  --backdrop-tint-b: rgb(160 160 175 / 0.18);
+  --glass-bg: rgb(255 255 255 / 0.58);
+  --glass-bg-strong: rgb(255 255 255 / 0.84);
+  --glass-tint: #ffffff;
+  --glass-control: rgb(255 255 255 / 0.68);
+  --glass-control-hover: rgb(255 255 255 / 0.88);
+  --glass-border: rgb(0 0 0 / 0.08);
+  --glass-highlight: rgb(255 255 255 / 0.85);
+  --glass-rim: rgb(255 255 255 / 0.55);
+  --glass-shadow: 0 1px 1px rgb(0 0 0 / 0.04), 0 6px 20px rgb(20 30 60 / 0.08);
+  --glass-shadow-float: 0 2px 6px rgb(0 0 0 / 0.06), 0 24px 60px rgb(20 30 60 / 0.18);
+  --glass-blur: 20px;
+  --glass-saturate: 170%;
+  --scrim: rgb(30 34 44 / 0.18);
+  --pressed: rgb(0 0 0 / 0.08);
+  --radius-glass: 14px;
+  --radius-xl: 20px;
+  --radius-pill: 999px;
 }
 :root[data-simlab][data-theme="dark"], :root[data-simlab][data-simlab-theme="dark"] {
   color-scheme: dark;
@@ -55,6 +77,25 @@
   --green-surface: #24382a;
   --focus: #90b0ff;
   --shadow: #00000022;
+
+  /* Liquid Glass tokens (dark) */
+  --backdrop: #141416;
+  --backdrop-tint-a: rgb(110 140 230 / 0.13);
+  --backdrop-tint-b: rgb(150 150 170 / 0.08);
+  --glass-bg: rgb(38 38 42 / 0.55);
+  --glass-bg-strong: rgb(34 34 38 / 0.86);
+  --glass-tint: #18181c;
+  --glass-control: rgb(255 255 255 / 0.09);
+  --glass-control-hover: rgb(255 255 255 / 0.15);
+  --glass-border: rgb(255 255 255 / 0.09);
+  --glass-highlight: rgb(255 255 255 / 0.12);
+  --glass-rim: rgb(255 255 255 / 0.06);
+  --glass-shadow: 0 1px 1px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.35);
+  --glass-shadow-float: 0 2px 8px rgb(0 0 0 / 0.4), 0 28px 70px rgb(0 0 0 / 0.55);
+  --glass-blur: 22px;
+  --glass-saturate: 150%;
+  --scrim: rgb(0 0 0 / 0.32);
+  --pressed: rgb(255 255 255 / 0.1);
 }
 @media (prefers-color-scheme: dark) {
   :root[data-simlab]:not([data-theme="light"]):not([data-theme="dark"]):not([data-simlab-theme="light"]) {
@@ -83,6 +124,23 @@
     --green-surface: #24382a;
     --focus: #90b0ff;
     --shadow: #00000022;
+    --backdrop: #141416;
+    --backdrop-tint-a: rgb(110 140 230 / 0.13);
+    --backdrop-tint-b: rgb(150 150 170 / 0.08);
+    --glass-bg: rgb(38 38 42 / 0.55);
+    --glass-bg-strong: rgb(34 34 38 / 0.86);
+    --glass-tint: #18181c;
+    --glass-control: rgb(255 255 255 / 0.09);
+    --glass-control-hover: rgb(255 255 255 / 0.15);
+    --glass-border: rgb(255 255 255 / 0.09);
+    --glass-highlight: rgb(255 255 255 / 0.12);
+    --glass-rim: rgb(255 255 255 / 0.06);
+    --glass-shadow: 0 1px 1px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.35);
+    --glass-shadow-float: 0 2px 8px rgb(0 0 0 / 0.4), 0 28px 70px rgb(0 0 0 / 0.55);
+    --glass-blur: 22px;
+    --glass-saturate: 150%;
+    --scrim: rgb(0 0 0 / 0.32);
+    --pressed: rgb(255 255 255 / 0.1);
   }
 }
 :root[data-simlab] {
@@ -100,6 +158,8 @@
   --text-xs: 12px; --text-sm: 12px; --text-md: 13px; --text-lg: 15px;
   --duration-fast: 120ms; --duration-normal: 180ms;
   --ease-out: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
+  --ring-glass: 0 0 0 2px var(--backdrop, var(--workspace)), 0 0 0 4px var(--focus);
   --font-sans: var(--font-ui);
   --c-crust: var(--workspace); --c-mantle: var(--sidebar); --c-base: var(--surface);
   --c-surface0: var(--line); --c-surface1: color-mix(in srgb, var(--text) 28%, var(--surface));

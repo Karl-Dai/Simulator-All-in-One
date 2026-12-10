@@ -4,10 +4,14 @@
 
 ## 外观规则
 
-- 本机 UI 字体，数据使用等宽字体；离线运行不加载远程字体。
-- 浅色背景 `#fafafa`、表面 `#ffffff`、文字 `#202020`；深色背景 `#181818`、表面 `#242424`、文字 `#ededed`。
-- 蓝色用于选中和焦点；协议身份使用中性灰，绿／红／琥珀仅表示有含义的运行状态。
-- 4/8 px 间距节奏、6 px 控件圆角，减少嵌套卡片、渐变与装饰边框。
+2026-12-10 将主入口和十二个角色前端的外层框架升级为 Liquid Glass，保留黑白灰加蓝色语义与独立协议工作流。上游版本和许可见[第三方组件说明](third-party/liquid-glass.md)。
+
+- **三层材质**：
+  - **平面（`.sl-flat`）**：实时数据表、寄存器表、连接树、日志区和表单表格正文保持不透明 `--surface`（独立模式回退 `--c-base`），无 `backdrop-filter`，保证高频刷新可读性与性能。
+  - **CSS 玻璃（`.sl-glass` / `.sl-glass-strong`）**：全局工具栏、菜单栏、侧栏、状态栏、按钮、输入框与子窗口弹窗/菜单使用半透明背景、1 px 边缘高光、`backdrop-filter` 和柔和阴影。玻璃容器内部控件使用 `--glass-control` 填充，不叠加第二层 `backdrop-filter`；弹窗遮罩 `.sl-scrim` 仅压暗背景而不模糊，方便填写写入/控制表单时对照下方测点数据；按钮不对 `background-color` 或 `color` 做主题切换过渡，避免浅深色切换时滞后。
+  - **WebGL 玻璃（`GlassLayer.vue` / `GlassLens.vue`）**通过 `ui/glass/capability.ts` 检测 WebGL2 和系统透明度设置。支持 WebGL2 时，主入口协议卡片、分段控件滑块、提示条与错误弹窗使用折射效果。卡片和浮层跳过相邻玻璃容器和画布的快照，降低绘制开销。WebGL2 不可用或绘图上下文丢失时退回 CSS 玻璃。系统启用降低透明度时，玻璃表面改为不透明平面。
+- **既有中性语义不变**：本机 UI 字体、等宽数字（`tabular-nums`）、蓝色选中与焦点、绿/红/琥珀运行状态、4.5:1 最低对比度以及 `prefers-reduced-motion` 支持全部保留。协议本地浅/深或 Catppuccin 数据区配色继续由各协议保留。
+- **两种接入方式等效**：协议页面可在 `tokens.css`（或组件 `:not(.sl-glass)`）提供独立模式回退，直接静态挂载 `.sl-glass` / `.sl-glass-strong` / `.sl-scrim` / `.sl-backdrop`，也可在套件模式按 `data-simlab` 门控挂载，两种接法视觉与回退行为一致。
 - 保留各协议工作流和独立窗口。主题同步 IPC 只返回外观值，不返回收藏或工程数据。
 - 子窗口在可见时每 1.5 秒读取套件外观，回到前台立即刷新。系统主题变化会刷新外观，读取失败保留上次主题并记录警告。
 - 工具栏和空状态使用 SVG 线框图标，保留按钮文字、键盘焦点和减少动态效果支持。
@@ -17,22 +21,24 @@
 - macOS 使用 `mac.TitleBarDefault()`，标题栏与网页内容分开。
 - 默认内容大小 960×680，最小 760×560，减少默认窗口过大带来的摆放限制。
 - 顶部空白区域设置 `--wails-draggable: drag`；导航、设置按钮及其后代设置 `no-drag`，确保点击不触发窗口拖动。
-- 本次已把新构建安装到 `/Applications/SimLab.app` 并重新打开，旧应用保留在 `.validation/neutral-ui/previous-installed-SimLab.app`。用户原有外观、语言、收藏和工程数据保持不变。
+- 2026-10-30 的中性界面构建曾安装到 `/Applications/SimLab.app`。当时的旧应用备份在 `.validation/neutral-ui/previous-installed-SimLab.app`。
 
 ## 共享源与维护
 
-`ui/tokens.css`、`ui/components.css`、`ui/Icon.vue`、`ui/theme.ts` 和只读原生外观接口是共享源。它们通过套件补丁进入 `.components/`，不修改原始模拟器开发仓库。
+monorepo 迁移后，`ui/` 作为直接共享源通过 `scripts/simlab-vite.ts`（`simlab-ui` 别名）向主入口和 12 个角色前端提供，不再生成或同步静态副本：
 
-审阅套件克隆中的差异后运行：
+- 基础样式与协议桥接：`ui/tokens.css`、`ui/components.css`、`ui/Icon.vue`、`ui/theme.ts`、`ui/appearance.ts`、`ui/modal.ts`、`ui/configClose.ts`、`ui/configPreferences.ts`。
+- 玻璃层与共享控件：`ui/glass/material.css`、`ui/glass/capability.ts`、`ui/glass/glassStyles.ts`、`ui/glass/GlassLayer.vue`、`ui/glass/GlassLens.vue`、`ui/glass/iec10x.css`、`ui/glass/vendor/*`、`ui/components/Sl*.vue`。
+- 主入口及所有角色前端均为 `ui/` 直接消费方，构建测试须在 `ES2020`、`erasableSyntaxOnly`、`verbatimModuleSyntax` 约束下保持零外部图标库依赖（`ui/` 禁用 `@lucide/vue`）。
 
-```sh
-python3 scripts/sync_ui.py --write
-python3 scripts/sync_ui.py --check
-```
+## 2026-12-10 Liquid Glass 验收
 
-`--write` 同步共享源并重新生成四个补丁，包含套件克隆当前的全部差异，因此必须先审阅。原生构建会核验八角色的共享副本；源码和构建回执继续校验实际文件，不能用旧安装包替代新 UI 构建。
+- 主入口和十二个角色的套件前端构建通过。Node 22.23.4 下 811 项前端测试通过。
+- Chromium 验证了深浅色、CSS 回退和降低透明度。主入口图像中十四个文字采样的最低对比度为 5.64:1。
+- SwiftShader 与四倍 CPU 降速下，主入口卡片、提示条和错误弹窗单次快照耗时峰值分别为 3.1 ms、2.0 ms 和 0.9 ms。页面静止时未触发快照。
+- 使用隔离数据目录运行 macOS 原生主入口，验证了收藏、筛选和浅色设置。角色页面以 Chromium 和模拟原生桥接验收。
 
-## 本次验收
+## 2026-10-30 中性界面验收
 
 证据位于 `.validation/neutral-ui/`；截图位于 `output/playwright/neutral-*.png`。
 

@@ -54,8 +54,8 @@ async function submit() {
 
 <template>
   <Teleport to="body">
-    <div v-if="show" v-modal="() => emit('close')" class="modal-overlay" @click.self="emit('close')">
-      <div class="modal-box">
+    <div v-if="show" v-modal="() => emit('close')" class="modal-overlay sl-scrim" @click.self="emit('close')">
+      <div class="modal-box sl-glass-strong">
         <div class="modal-title">{{ t('tree.editSlave') }}</div>
         <div class="modal-field">
           <label>{{ t('dialog.slaveId') }}</label>
@@ -75,8 +75,8 @@ async function submit() {
 </template>
 
 <style scoped>
-.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000; }
-.modal-box { background: var(--c-base); border: 1px solid var(--c-surface1); border-radius: 8px; padding: 20px; min-width: 320px; box-shadow: 0 8px 24px rgba(0,0,0,0.5); }
+.modal-overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 1000; }
+.modal-box { border-radius: 8px; padding: 20px; min-width: 320px; }
 .modal-title { font-size: 14px; font-weight: 600; color: var(--c-text); margin-bottom: 16px; }
 .modal-field { margin-bottom: 14px; }
 .modal-field label { display: block; font-size: 12px; color: var(--c-subtext0); margin-bottom: 6px; }

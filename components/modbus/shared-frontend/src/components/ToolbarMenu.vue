@@ -115,7 +115,7 @@ onBeforeUnmount(() => {
     {{ label }}<svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="m3 4.5 3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" /></svg>
   </button>
   <Teleport to="body">
-    <div v-show="open" ref="menu" class="toolbar-menu" :id="`${id}-menu`" role="menu"
+    <div v-show="open" ref="menu" class="toolbar-menu sl-glass-strong" :id="`${id}-menu`" role="menu"
       :aria-labelledby="`${id}-trigger`" :style="position" tabindex="-1" @keydown="menuKeydown">
       <template v-for="item in items" :key="item.id">
         <div v-if="item.separatorBefore" class="menu-separator" role="separator" />
@@ -131,20 +131,20 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .menu-trigger { gap: 5px; }
-.menu-trigger[aria-expanded=true] { background: var(--c-surface0); }
+.menu-trigger[aria-expanded=true] { background: var(--glass-control, var(--c-surface0)); }
 .menu-trigger:focus-visible { outline: 2px solid var(--c-blue); outline-offset: -2px; }
 .toolbar-menu {
   position: fixed; z-index: 900; min-width: 220px; max-width: calc(100vw - 16px);
   max-height: calc(100vh - 16px); overflow-y: auto; padding: 4px;
-  border: 1px solid var(--c-surface1); border-radius: 6px;
-  background: var(--c-base); color: var(--c-text); box-shadow: 0 6px 18px rgb(0 0 0 / 28%);
+  border-radius: 6px;
+  color: var(--c-text);
 }
 .toolbar-menu button {
   display: flex; align-items: center; justify-content: space-between; gap: 24px;
   width: 100%; text-align: left; background: transparent; color: inherit;
   border: 0; border-radius: 3px; min-height: 32px; padding: 7px 10px; font: inherit; font-size: 12px; cursor: pointer;
 }
-.toolbar-menu button:hover:not([aria-disabled=true]), .toolbar-menu button:focus-visible { background: var(--c-surface0); }
+.toolbar-menu button:hover:not([aria-disabled=true]), .toolbar-menu button:focus-visible { background: var(--glass-control-hover, var(--c-surface0)); }
 .toolbar-menu button:focus-visible { outline: 2px solid var(--c-blue); outline-offset: -2px; }
 .toolbar-menu button[aria-disabled=true] { opacity: .45; cursor: default; }
 .toolbar-menu .menu-danger { color: var(--c-red); }

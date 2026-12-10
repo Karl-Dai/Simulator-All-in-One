@@ -12,7 +12,7 @@ onBeforeUnmount(() => dialog.value?.close())
 
 <template>
   <Teleport to="body">
-    <dialog ref="dialog" class="clients-dialog" aria-labelledby="clients-title"
+    <dialog ref="dialog" class="clients-dialog sl-glass-strong" aria-labelledby="clients-title"
       @cancel.prevent="emit('close')" @click="event => { if (event.target === dialog) emit('close') }">
       <section class="clients-content">
         <header><h2 id="clients-title">{{ t('clients.title') }}</h2><p>{{ label }}</p></header>
@@ -38,8 +38,8 @@ onBeforeUnmount(() => dialog.value?.close())
 </template>
 
 <style scoped>
-.clients-dialog { position: fixed; inset: 0; margin: auto; width: min(620px, 90vw); padding: 0; max-height: 85vh; border: 1px solid var(--c-surface2); border-radius: 8px; background: var(--c-base); color: var(--c-text); box-shadow: 0 18px 50px #0006; font-size: 13px; }
-.clients-dialog::backdrop { background: #0008; }
+.clients-dialog { position: fixed; inset: 0; margin: auto; width: min(620px, 90vw); padding: 0; max-height: 85vh; border-radius: 8px; color: var(--c-text); font-size: 13px; }
+.clients-dialog::backdrop { background: var(--scrim, #0008); }
 .clients-content { padding: 20px; }
 h2 { margin: 0 0 8px; font-size: 16px; }
 header p { color: var(--c-subtext1); overflow-wrap: anywhere; }

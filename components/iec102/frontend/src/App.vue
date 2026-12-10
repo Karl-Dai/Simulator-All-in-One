@@ -73,7 +73,8 @@ const link = reactive<LinkConfig>({
 const counters = ref<CounterRow[]>(defaultCounters())
 
 // 套件模式：恢复上次保存的连接参数与计量点表，并在变化后写回。
-if (import.meta.env.VITE_SIMLAB_SUITE === '1') {
+const suiteMode = import.meta.env.VITE_SIMLAB_SUITE === '1'
+if (suiteMode) {
   loadPersistedForm([transport, link])
   const savedCounters = localStorage.getItem('iec102.slave:points:v1')
   if (savedCounters) {
@@ -387,8 +388,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="app">
-    <header class="topbar">
+  <div class="app" :class="{ 'sl-backdrop': suiteMode }">
+    <header class="topbar" :class="{ 'sl-glass': suiteMode }">
       <div class="brand">
         <img src="/suite-icon.svg" alt="" class="brand-icon" />
         <span class="brand-title">IEC102 子站</span>
@@ -430,7 +431,7 @@ onBeforeUnmount(() => {
     </header>
 
     <div class="body">
-      <aside class="panel config">
+      <aside class="panel config" :class="{ 'sl-glass': suiteMode }">
         <h2>配置</h2>
 
         <div class="field">
@@ -637,7 +638,7 @@ onBeforeUnmount(() => {
       </aside>
 
       <div class="main-col">
-        <div class="panel ops">
+        <div class="panel ops" :class="{ 'sl-glass': suiteMode }">
           <button class="btn" :disabled="busy" @click="doRefresh">刷新</button>
           <span v-if="opError" class="op-error">{{ opError }}</span>
         </div>

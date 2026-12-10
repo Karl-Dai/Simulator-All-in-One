@@ -106,8 +106,8 @@ async function onCall() {
 <template>
   <Teleport to="body">
     <Transition name="dialog-pop">
-      <div v-if="visible" v-modal="() => emit('close')" class="dialog-backdrop dialog-blur" @mousedown.self="emit('close')">
-        <div class="method-dialog" role="dialog" aria-modal="true">
+      <div v-if="visible" v-modal="() => emit('close')" class="dialog-backdrop sl-scrim" @mousedown.self="emit('close')">
+        <div class="method-dialog sl-glass-strong" role="dialog" aria-modal="true">
           <div class="dialog-header">
             <span class="dialog-title">{{ t('methodCall.title', { name: displayName }) }}</span>
           </div>
@@ -160,7 +160,7 @@ async function onCall() {
 .dialog-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55);
+
   display: flex;
   align-items: center;
   justify-content: center;
@@ -168,15 +168,15 @@ async function onCall() {
 }
 
 .method-dialog {
-  background: var(--c-base);
-  border: 1px solid var(--c-surface1);
+
+
   border-radius: 8px;
   width: 720px;
   max-width: 94vw;
   max-height: 92vh;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+
 }
 
 .dialog-header {

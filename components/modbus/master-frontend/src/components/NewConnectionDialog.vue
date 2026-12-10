@@ -178,8 +178,8 @@ async function submit() {
 
 <template>
   <Teleport to="body">
-    <div v-if="show" class="modal-backdrop" @pointerdown.self.left="close">
-      <div v-modal="close" class="modal-box" aria-labelledby="connection-dialog-title" :aria-busy="busy">
+    <div v-if="show" class="modal-backdrop sl-scrim" @pointerdown.self.left="close">
+      <div v-modal="close" class="modal-box sl-glass-strong" aria-labelledby="connection-dialog-title" :aria-busy="busy">
         <div id="connection-dialog-title" class="modal-title">{{ t(connectionId ? 'parity.connectionSettings' : 'toolbar.newConnection') }}</div>
         <p v-if="connectionId" class="form-hint">{{ t('dialog.editConnectionHint') }}</p>
         <form class="modal-form" @submit.prevent="submit">
@@ -344,8 +344,8 @@ async function submit() {
 .modal-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 8px; }
 .modal-form { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 
-.modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000; }
-.modal-box { box-sizing: border-box; background: var(--c-base); border: 1px solid var(--c-surface1); border-radius: 8px; padding: 20px; width: 400px; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 8px 24px rgba(0,0,0,0.5); }
+.modal-backdrop { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 1000; }
+.modal-box { box-sizing: border-box; border-radius: 8px; padding: 20px; width: 400px; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); overflow: hidden; display: flex; flex-direction: column; }
 .modal-title { flex-shrink: 0;  font-size: 15px; font-weight: 600; color: var(--c-text); margin-bottom: 16px; }
 .modal-body {  border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 .form-error { flex-shrink: 0; max-height: 20vh; overflow: auto;  color: var(--c-red); white-space: pre-wrap; overflow-wrap: anywhere; }

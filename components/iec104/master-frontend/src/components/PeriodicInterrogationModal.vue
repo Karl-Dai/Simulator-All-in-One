@@ -127,8 +127,8 @@ defineExpose({ openForConnection })
 <template>
   <Teleport to="body">
     <Transition name="dialog-pop">
-      <div v-if="visible" v-modal="close" class="modal-backdrop dialog-blur" @mousedown.self="close">
-        <div class="modal-box" data-testid="periodic-gi-modal">
+      <div v-if="visible" v-modal="close" class="modal-backdrop sl-scrim" @mousedown.self="close">
+        <div class="modal-box sl-glass-strong" data-testid="periodic-gi-modal">
           <div class="modal-title">{{ t('periodicModal.title') }}</div>
           <div class="target-summary">
             {{ t('periodicModal.targetHint', { target: targetLabel, cas: commonAddresses.join(', ') }) }}
@@ -211,22 +211,22 @@ defineExpose({ openForConnection })
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.5);
+
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 1000;
 }
 .modal-box {
-  background: var(--bg-app);
-  border: 1px solid var(--border-strong);
+
+
   border-radius: var(--radius-lg);
   padding: 20px;
   width: min(480px, calc(100vw - 32px));
   display: flex;
   flex-direction: column;
   gap: 12px;
-  box-shadow: var(--shadow-lg);
+
 }
 .modal-title {
   font-size: var(--text-lg);

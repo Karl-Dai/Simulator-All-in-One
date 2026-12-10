@@ -149,8 +149,8 @@ function localizedCotName(cot: number, backendName: string): string {
 <template>
   <Teleport to="body">
     <Transition name="dialog-pop">
-    <div v-if="visible" v-modal="() => emit('close')" class="modal-backdrop dialog-blur" @mousedown.self="emit('close')" @keydown="handleKeydown">
-      <div class="modal-box">
+    <div v-if="visible" v-modal="() => emit('close')" class="modal-backdrop sl-scrim" @mousedown.self="emit('close')" @keydown="handleKeydown">
+      <div class="modal-box sl-glass-strong">
         <div class="modal-title">{{ t('parseFrame.title') }}</div>
         <div class="modal-body">
           <div class="hint">{{ t('parseFrame.hint') }}</div>
@@ -274,13 +274,13 @@ function localizedCotName(cot: number, backendName: string): string {
 <style scoped>
 .modal-backdrop {
   position: fixed; inset: 0;
-  background: rgba(0, 0, 0, 0.55);
+
   display: flex; align-items: center; justify-content: center;
   z-index: 1000;
 }
 .modal-box {
-  background: var(--c-base);
-  border: 1px solid var(--c-surface1);
+
+
   border-radius: 8px;
   padding: 20px;
   min-width: 640px;
@@ -290,7 +290,7 @@ function localizedCotName(cot: number, backendName: string): string {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+
 }
 .modal-title {
   font-size: 15px;

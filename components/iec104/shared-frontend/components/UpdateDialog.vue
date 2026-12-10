@@ -113,8 +113,8 @@ onBeforeUnmount(() => {
 <template>
   <Teleport to="body">
     <Transition name="dialog-pop">
-      <div v-if="visible" class="upd-backdrop dialog-blur" @mousedown.self="onBackdrop">
-        <div class="upd-dialog" role="dialog" aria-modal="true" aria-labelledby="upd-title">
+      <div v-if="visible" class="upd-backdrop sl-scrim" @mousedown.self="onBackdrop">
+        <div class="upd-dialog sl-glass-strong" role="dialog" aria-modal="true" aria-labelledby="upd-title">
           <!-- Header -->
           <div class="upd-header">
             <div class="upd-titles">
@@ -193,7 +193,7 @@ onBeforeUnmount(() => {
 .upd-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(17, 17, 27, 0.66);
+
   display: flex;
   align-items: center;
   justify-content: center;
@@ -202,13 +202,13 @@ onBeforeUnmount(() => {
 .upd-dialog {
   display: flex;
   flex-direction: column;
-  background: var(--c-base);
-  border: 1px solid var(--c-surface1);
+
+
   border-radius: 10px;
   width: 540px;
   max-width: 92vw;
   max-height: 78vh;
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
+
   overflow: hidden;
 }
 

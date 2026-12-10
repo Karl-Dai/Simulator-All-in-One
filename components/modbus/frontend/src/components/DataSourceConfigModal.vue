@@ -151,8 +151,8 @@ async function clear() {
 
 <template>
   <Teleport to="body">
-    <div v-if="show" v-modal="() => emit('close')" class="modal-backdrop" @click.self="$emit('close')">
-      <div class="modal">
+    <div v-if="show" v-modal="() => emit('close')" class="modal-backdrop sl-scrim" @click.self="$emit('close')">
+      <div class="modal sl-glass-strong">
         <div class="modal-header">
           <span class="modal-title">{{ title }}</span>
           <button class="btn-close" @click="$emit('close')">×</button>
@@ -220,8 +220,8 @@ async function clear() {
 </template>
 
 <style scoped>
-.modal-backdrop { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .6); }
-.modal { width: 440px; max-width: 92vw; max-height: 90vh; overflow-y: auto; border: 1px solid var(--c-surface1); border-radius: 8px; background: var(--c-base); }
+.modal-backdrop { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; }
+.modal { width: 440px; max-width: 92vw; max-height: 90vh; overflow-y: auto; border-radius: 8px; }
 .modal-header, .modal-footer { display: flex; align-items: center; gap: 8px; padding: 16px 20px; border-color: var(--c-surface0); }
 .modal-header { justify-content: space-between; border-bottom: 1px solid var(--c-surface0); }
 .modal-footer { justify-content: flex-end; border-top: 1px solid var(--c-surface0); }

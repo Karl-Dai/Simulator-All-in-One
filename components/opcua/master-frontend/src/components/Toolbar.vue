@@ -226,8 +226,6 @@ function onCreated(conn: ConnectionInfo) {
 
 <style scoped>
 .master-toolbar {
-  background: var(--c-base);
-  border-bottom: 1px solid var(--c-surface0);
   user-select: none;
 }
 

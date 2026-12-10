@@ -24,12 +24,12 @@ function handleKeydown(event: KeyboardEvent) {
     <Transition name="dialog-pop">
       <div
         v-if="visible"
-        v-modal="() => emit('cancel')" class="csv-mode-backdrop dialog-blur"
+        v-modal="() => emit('cancel')" class="csv-mode-backdrop sl-scrim"
         data-testid="csv-import-mode-modal"
         @mousedown.self="emit('cancel')"
         @keydown="handleKeydown"
       >
-        <section class="csv-mode-dialog" role="dialog" aria-modal="true" :aria-label="t('toolbar.csvImportModeTitle')">
+        <section class="csv-mode-dialog sl-glass-strong" role="dialog" aria-modal="true" :aria-label="t('toolbar.csvImportModeTitle')">
           <header>
             <h3>{{ t('toolbar.csvImportModeTitle') }}</h3>
             <p>{{ t('toolbar.csvImportModeHint') }}</p>
@@ -66,16 +66,16 @@ function handleKeydown(event: KeyboardEvent) {
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: rgba(0, 0, 0, 0.58);
+
 }
 
 .csv-mode-dialog {
   width: min(520px, 94vw);
   padding: 20px;
-  border: 1px solid var(--c-surface1);
+
   border-radius: 10px;
-  background: var(--c-base);
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.48);
+
+
 }
 
 .csv-mode-dialog h3 {

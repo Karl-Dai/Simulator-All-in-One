@@ -91,8 +91,8 @@ async function saveConfig() {
 <template>
   <Teleport to="body">
     <Transition name="dialog-pop">
-      <div v-if="visible" v-modal="() => emit('close')" class="dialog-backdrop dialog-blur" @mousedown.self="emit('close')">
-        <div class="config-dialog" role="dialog" aria-modal="true">
+      <div v-if="visible" v-modal="() => emit('close')" class="dialog-backdrop sl-scrim" @mousedown.self="emit('close')">
+        <div class="config-dialog sl-glass-strong" role="dialog" aria-modal="true">
           <div class="dialog-header">
             <span class="dialog-title">{{ t('config.title') }}</span>
           </div>
@@ -216,7 +216,7 @@ async function saveConfig() {
 .dialog-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55);
+
   display: flex;
   align-items: center;
   justify-content: center;
@@ -224,15 +224,15 @@ async function saveConfig() {
 }
 
 .config-dialog {
-  background: var(--c-base);
-  border: 1px solid var(--c-surface1);
+
+
   border-radius: 8px;
   width: 560px;
   max-width: 92vw;
   max-height: 90vh;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+
 }
 
 .dialog-header {

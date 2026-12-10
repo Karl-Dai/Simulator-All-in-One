@@ -17,8 +17,8 @@ const { t, locale, setLocale } = useI18n();
 </script>
 
 <template>
-  <div class="app">
-    <header>
+  <div class="app sl-backdrop">
+    <header class="sl-glass">
       <h1>{{ t("app.title") }}<small v-if="appVersion" class="app-version"> · SAIO v{{ appVersion }}</small></h1>
       <div class="lang-toggle" role="group" aria-label="Language">
         <button :class="{ on: locale === 'zh' }" @click="setLocale('zh')">中</button>
@@ -42,9 +42,33 @@ const { t, locale, setLocale } = useI18n();
 </template>
 
 <style>
+/* Liquid Glass 独立模式回退：套件模式下这些变量由 simlab-ui/tokens.css 提供。 */
+:root:not([data-simlab]) {
+  --backdrop: #ffffff;
+  --backdrop-tint-a: transparent;
+  --backdrop-tint-b: transparent;
+  --glass-bg: #ffffff;
+  --glass-bg-strong: #ffffff;
+  --glass-control: #f0f0f0;
+  --glass-control-hover: #e4e4e4;
+  --glass-border: #bbb;
+  --glass-highlight: transparent;
+  --glass-rim: transparent;
+  --glass-shadow: 0 2px 8px rgb(0 0 0 / 20%);
+  --glass-shadow-float: 0 8px 24px rgb(0 0 0 / 30%);
+  --glass-blur: 0px;
+  --glass-saturate: 100%;
+  --scrim: rgba(0, 0, 0, 0.55);
+  --pressed: #e4e4e4;
+}
+/* 套件通用标题栏规则（components.css，特异度 0,4,1）会把背景盖回不透明；
+   这里以更高特异度把玻璃背景还给 sl-glass。 */
+:root[data-simlab]:not([data-simlab-glass="off"]) .app.sl-backdrop > header.sl-glass {
+  background: var(--glass-bg);
+}
 body { margin: 0; font-family: system-ui, sans-serif; }
 .app { display: flex; flex-direction: column; height: 100vh; }
-header { padding: 8px 16px; border-bottom: 1px solid #ddd; display: flex; align-items: center; justify-content: space-between; }
+header { padding: 8px 16px; display: flex; align-items: center; justify-content: space-between; }
 .app-version { font-size: 11px; font-weight: normal; }
 header h1 { font-size: 16px; margin: 0; }
 .lang-toggle { display: flex; border: 1px solid #bbb; border-radius: 3px; overflow: hidden; }

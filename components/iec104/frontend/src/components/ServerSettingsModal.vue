@@ -122,8 +122,8 @@ onBeforeUnmount(() => { session++; window.removeEventListener('keydown', keydown
 <template>
   <Teleport to="body">
     <Transition name="dialog-pop">
-      <div v-if="visible" v-modal="close" class="settings-backdrop dialog-blur">
-        <div class="settings-modal" role="dialog" aria-modal="true" aria-labelledby="server-settings-title" :aria-busy="busy">
+      <div v-if="visible" v-modal="close" class="settings-backdrop sl-scrim">
+        <div class="settings-modal sl-glass-strong" role="dialog" aria-modal="true" aria-labelledby="server-settings-title" :aria-busy="busy">
           <header>
             <h2 id="server-settings-title">{{ t('serverSettings.title') }}</h2>
             <AppButton variant="ghost" icon="x" :disabled="mutating" :aria-label="t('common.cancel')" @click="close" />
@@ -170,8 +170,8 @@ onBeforeUnmount(() => { session++; window.removeEventListener('keydown', keydown
 </template>
 
 <style scoped>
-.settings-backdrop { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; background: rgb(0 0 0 / 55%); }
-.settings-modal { width: 540px; max-width: 92vw; max-height: 90vh; display: flex; flex-direction: column; background: var(--c-base); color: var(--c-text); border: 1px solid var(--c-surface1); border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / 50%); }
+.settings-backdrop { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center;  }
+.settings-modal { width: 540px; max-width: 92vw; max-height: 90vh; display: flex; flex-direction: column;  color: var(--c-text);  border-radius: 8px;  }
 header { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid var(--c-surface0); }
 h2 { margin: 0; font-size: 15px; }
 header button { padding: 0 4px; background: none; color: var(--c-subtext0); font-size: 22px; }

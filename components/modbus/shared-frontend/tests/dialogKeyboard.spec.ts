@@ -12,7 +12,7 @@ describe('dialog keyboard behavior', () => {
     await flushPromises()
     const cancel = wrapper.get('.btn-secondary')
     await cancel.trigger('keydown', { key: 'Enter' })
-    expect(wrapper.find('.dialog').exists()).toBe(true)
+    expect(wrapper.find('.sl-dialog').exists()).toBe(true)
     // The browser dispatches the focused button click after Enter.
     await cancel.trigger('click')
     expect(await result).toBe(false)
@@ -23,7 +23,7 @@ describe('dialog keyboard behavior', () => {
     await flushPromises()
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true }))
     await flushPromises()
-    expect(wrapper.find('.dialog').exists()).toBe(true)
+    expect(wrapper.find('.sl-dialog').exists()).toBe(true)
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     expect(await result).toBe(false)
   })

@@ -262,8 +262,8 @@ watch(() => props.visible, (v) => {
 <template>
   <Teleport to="body">
     <Transition name="dialog-pop">
-      <div v-if="visible" v-modal="close" class="modal-backdrop dialog-blur" @click="handleBackdropClick">
-        <div class="modal">
+      <div v-if="visible" v-modal="close" class="modal-backdrop sl-scrim" @click="handleBackdropClick">
+        <div class="modal sl-glass-strong">
           <div class="modal-header">
             <span class="modal-title">
               {{ t('runtimeParams.title') }}
@@ -325,7 +325,7 @@ watch(() => props.visible, (v) => {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55);
+
   display: flex;
   align-items: center;
   justify-content: center;
@@ -333,15 +333,15 @@ watch(() => props.visible, (v) => {
 }
 
 .modal {
-  background: var(--c-base);
-  border: 1px solid var(--c-surface1);
+
+
   border-radius: 8px;
   width: 520px;
   max-width: 92vw;
   max-height: 90vh;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+
 }
 
 .modal-header {

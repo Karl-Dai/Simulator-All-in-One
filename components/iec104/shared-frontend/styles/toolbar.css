@@ -70,7 +70,7 @@
 }
 
 .toolbar-btn:hover:not(:disabled) {
-  background: var(--bg-hover);
+  background: var(--glass-control-hover, var(--bg-hover));
 }
 
 .toolbar-btn:disabled {

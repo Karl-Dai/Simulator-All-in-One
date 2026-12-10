@@ -199,8 +199,6 @@ async function onLoad() {
 .server-toolbar {
   display: flex;
   flex-direction: column;
-  background: var(--c-base);
-  border-bottom: 1px solid var(--c-surface0);
   user-select: none;
 }
 

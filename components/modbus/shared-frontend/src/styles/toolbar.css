@@ -1,7 +1,6 @@
 /* Shared desktop menu bar and quick actions for both stations. */
 .app-toolbar {
   min-width: 0;
-  background: var(--c-base);
   color: var(--c-text);
   user-select: none;
 }
@@ -19,7 +18,7 @@
 .toolbar-action-row {
   min-height: 42px;
   border-top: 1px solid var(--c-surface0);
-  background: var(--c-mantle);
+  background: var(--glass-control, var(--c-mantle));
 }
 
 .toolbar-menubar,
@@ -80,8 +79,8 @@
   white-space: nowrap;
 }
 .toolbar-menubar .toolbar-btn { min-height: 28px; padding: 3px 8px; }
-.toolbar-btn:hover:not(:disabled) { background: var(--c-surface0); }
-.toolbar-btn:active:not(:disabled) { background: var(--c-surface1); }
+.toolbar-btn:hover:not(:disabled) { background: var(--glass-control-hover, var(--c-surface0)); }
+.toolbar-btn:active:not(:disabled) { background: var(--pressed, var(--c-surface1)); }
 .toolbar-btn:focus-visible { outline: 2px solid var(--c-blue); outline-offset: -2px; }
 .toolbar-btn:disabled { opacity: .4; cursor: default; }
 .toolbar-btn svg { flex: none; }

@@ -97,10 +97,10 @@ onBeforeUnmount(() => {
     <Transition name="dialog-pop">
       <div
         v-if="visible"
-        v-modal="() => emit('close')" class="connections-backdrop dialog-blur"
+        v-modal="() => emit('close')" class="connections-backdrop sl-scrim"
         @mousedown.self="close"
       >
-        <section class="connections-modal" role="dialog" aria-modal="true" :aria-label="t('connections.title')">
+        <section class="connections-modal sl-glass-strong" role="dialog" aria-modal="true" :aria-label="t('connections.title')">
           <header class="connections-header">
             <div>
               <h3>{{ t('connections.title') }}</h3>
@@ -163,7 +163,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: color-mix(in srgb, var(--c-crust) 62%, transparent);
+
 }
 
 .connections-modal {
@@ -173,10 +173,10 @@ onBeforeUnmount(() => {
   flex-direction: column;
   overflow: hidden;
   color: var(--c-text);
-  background: var(--c-base);
-  border: 1px solid var(--c-surface1);
+
+
   border-radius: 9px;
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.46);
+
 }
 
 .connections-header {

@@ -202,11 +202,11 @@ watch(() => props.visible, (v) => {
     <Transition name="rp-drawer">
       <div
         v-if="visible"
-        class="rp-drawer-backdrop"
+        class="rp-drawer-backdrop sl-scrim"
         @mousedown="handleBackdrop"
       >
         <aside
-          class="rp-drawer"
+          class="rp-drawer sl-glass-strong"
           role="dialog"
           :aria-label="t('remoteParams.drawerTitle')"
           @mousedown.stop
@@ -268,9 +268,8 @@ watch(() => props.visible, (v) => {
   position: fixed;
   inset: 0;
   z-index: 1500;
-  background: color-mix(in srgb, var(--c-crust) 60%, transparent);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+
+
   display: flex;
   justify-content: flex-end;
 }
@@ -279,9 +278,9 @@ watch(() => props.visible, (v) => {
   width: 420px;
   max-width: 92vw;
   height: 100vh;
-  background: var(--c-mantle);
+
   border-left: 1px solid var(--c-surface0);
-  box-shadow: -16px 0 32px -8px rgba(0, 0, 0, 0.45);
+
   display: flex;
   flex-direction: column;
   font-size: 12px;

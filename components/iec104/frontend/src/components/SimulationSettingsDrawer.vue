@@ -250,11 +250,11 @@ function modeLabel(value: MutationMode) {
     <Transition name="sim-drawer">
       <div
         v-if="visible"
-        class="sim-drawer-backdrop"
+        class="sim-drawer-backdrop sl-scrim"
         @mousedown="handleBackdrop"
       >
         <aside
-          class="sim-drawer"
+          class="sim-drawer sl-glass-strong"
           role="dialog"
           :aria-label="t('simulationSettings.title')"
           @mousedown.stop
@@ -428,9 +428,8 @@ function modeLabel(value: MutationMode) {
   z-index: 1550;
   display: flex;
   justify-content: flex-end;
-  background: color-mix(in srgb, var(--c-crust) 60%, transparent);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+
+
 }
 
 .sim-drawer {
@@ -443,9 +442,9 @@ function modeLabel(value: MutationMode) {
   display: flex;
   flex-direction: column;
   color: var(--c-text);
-  background: var(--c-mantle);
+
   border-left: 1px solid var(--c-surface0);
-  box-shadow: -16px 0 32px -8px rgba(0, 0, 0, 0.45);
+
 }
 
 .sim-drawer-head {

@@ -60,8 +60,8 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="app">
-    <div class="title-bar">
+  <div class="app sl-backdrop">
+    <div class="title-bar sl-glass">
       <span>{{ t("app.title") }}<span v-if="appVersion" class="app-version">{{ suiteBuild ? 'SAIO ' : '' }}v{{ appVersion }}</span></span>
       <div class="title-actions">
         <div class="lang-toggle" role="group" aria-label="Language">
@@ -128,6 +128,25 @@ onMounted(async () => {
   --warn: #b06a00;
   --err: #c02626;
 }
+/* Liquid Glass 独立模式回退：套件模式下这些变量由 simlab-ui/tokens.css 提供。 */
+:root:not([data-simlab]) {
+  --backdrop: var(--bg-chrome);
+  --backdrop-tint-a: transparent;
+  --backdrop-tint-b: transparent;
+  --glass-bg: var(--bg-panel);
+  --glass-bg-strong: var(--bg-panel);
+  --glass-control: var(--bg-input);
+  --glass-control-hover: var(--accent-tint);
+  --glass-border: var(--border-soft);
+  --glass-highlight: transparent;
+  --glass-rim: transparent;
+  --glass-shadow: 0 2px 8px rgb(0 0 0 / 20%);
+  --glass-shadow-float: 0 8px 24px rgb(0 0 0 / 30%);
+  --glass-blur: 0px;
+  --glass-saturate: 100%;
+  --scrim: rgba(17, 17, 27, 0.55);
+  --pressed: var(--bg-disabled);
+}
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body {
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
@@ -140,17 +159,18 @@ body {
   display: flex;
   flex-direction: column;
   height: 100vh;
-  background: var(--bg-chrome);
+}
+/* 套件通用标题栏规则（components.css，特异度 0,4,1）会把背景盖回不透明；
+   这里以更高特异度把玻璃背景还给 sl-glass。 */
+:root[data-simlab]:not([data-simlab-glass="off"]) .app.sl-backdrop > .title-bar.sl-glass {
+  background: var(--glass-bg);
 }
 .title-bar {
-  background: linear-gradient(var(--accent), var(--accent-dark));
-  color: #fff;
+  color: var(--text);
   padding: 5px 12px;
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.3px;
-  text-shadow: 0 1px 0 rgba(0,0,0,0.25);
-  border-bottom: 1px solid var(--accent-dark);
   display: flex;
   align-items: center;
   justify-content: space-between;

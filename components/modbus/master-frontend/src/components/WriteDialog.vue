@@ -127,8 +127,8 @@ async function submit() {
 
 <template>
   <Teleport to="body">
-    <div v-if="show" class="modal-backdrop" @pointerdown.self.left="close">
-      <div v-modal="close" :aria-label="t('dialog.writeRegisters')" :aria-busy="busy" class="modal-box" :class="{ 'coil-modal': isMultiCoilFC, 'register-modal': isMultiRegFC }">
+    <div v-if="show" class="modal-backdrop sl-scrim" @pointerdown.self.left="close">
+      <div v-modal="close" :aria-label="t('dialog.writeRegisters')" :aria-busy="busy" class="modal-box sl-glass-strong" :class="{ 'coil-modal': isMultiCoilFC, 'register-modal': isMultiRegFC }">
         <div class="modal-title">{{ t('dialog.writeRegisters') }}</div>
         <div class="modal-scroll">
         <fieldset class="modal-body" :disabled="busy">
@@ -214,8 +214,8 @@ async function submit() {
 
 <style scoped>
 .modal-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 8px; }
-.modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000; }
-.modal-box { background: var(--c-base); border: 1px solid var(--c-surface1); border-radius: 8px; padding: 20px; box-sizing: border-box; width: 400px; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 8px 24px rgba(0,0,0,0.5); }
+.modal-backdrop { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 1000; }
+.modal-box { border-radius: 8px; padding: 20px; box-sizing: border-box; width: 400px; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); overflow: hidden; display: flex; flex-direction: column; }
 .coil-modal { width: min(520px, calc(100vw - 32px)); min-width: 0; box-sizing: border-box; max-height: calc(100vh - 32px); overflow-y: auto; }
 .register-modal { width: min(560px, calc(100vw - 32px)); }
 .coil-modal .form-label, .coil-modal .form-hint { color: var(--c-subtext1); }

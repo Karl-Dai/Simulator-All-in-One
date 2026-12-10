@@ -29,3 +29,24 @@
   /* Mono stack with broader fallback chain than the original SF Mono / Fira Code. */
   --font-mono: 'SF Mono', 'Cascadia Code', 'JetBrains Mono', 'Fira Code', Menlo, Consolas, monospace;
 }
+
+/* Liquid Glass 独立模式回退：套件模式（data-simlab）下这些变量由 simlab-ui/tokens.css 提供。
+   独立构建没有 suite 主题同步，玻璃材质退回本地不透明外观，保持原有配色。 */
+:root:not([data-simlab]) {
+  --backdrop: var(--c-crust);
+  --backdrop-tint-a: transparent;
+  --backdrop-tint-b: transparent;
+  --glass-bg: var(--c-base);
+  --glass-bg-strong: var(--c-base);
+  --glass-control: var(--c-surface0);
+  --glass-control-hover: var(--c-surface1);
+  --glass-border: var(--c-surface1);
+  --glass-highlight: transparent;
+  --glass-rim: transparent;
+  --glass-shadow: 0 6px 18px rgb(0 0 0 / 28%);
+  --glass-shadow-float: 0 18px 50px rgb(0 0 0 / 40%);
+  --glass-blur: 0px;
+  --glass-saturate: 100%;
+  --scrim: rgb(0 0 0 / 55%);
+  --pressed: var(--c-surface1);
+}

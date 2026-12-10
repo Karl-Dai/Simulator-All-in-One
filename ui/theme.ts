@@ -1,3 +1,5 @@
+import { initGlassCapability } from './glass/capability'
+
 /** Shared by all eight suite webviews. No protocol or project data crosses IPC. */
 type Theme = 'light' | 'dark' | 'system'
 type NativeWindow = Window & {
@@ -7,6 +9,7 @@ type NativeWindow = Window & {
 
 export function startSuiteTheme() {
   const root = document.documentElement
+  const stopGlass = initGlassCapability()
   const native = window as NativeWindow
   const media = window.matchMedia('(prefers-color-scheme: dark)')
   let theme: Theme = 'system'
@@ -56,6 +59,7 @@ export function startSuiteTheme() {
     media.removeEventListener('change', apply)
     document.removeEventListener('visibilitychange', visibility)
     window.removeEventListener('pagehide', stop)
+    stopGlass()
   }
   apply()
   void refresh()

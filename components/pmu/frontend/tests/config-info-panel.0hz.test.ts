@@ -27,6 +27,9 @@ function setStreaming() {
 }
 
 beforeEach(() => {
+  // 用例间隔离：首个 0Hz 用例会经 persist 写入 pmusim.config.v1，
+  // 后续挂载会继承 rateHz=0。每个用例前清空存储（环境无 localStorage 时跳过）。
+  try { localStorage.clear() } catch { /* storage unavailable */ }
   const { sessions, selectedIdcode } = useSessions();
   sessions.clear();
   selectedIdcode.value = "";

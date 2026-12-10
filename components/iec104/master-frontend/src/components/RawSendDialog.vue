@@ -172,8 +172,8 @@ function handleKeydown(e: KeyboardEvent) {
 <template>
   <Teleport to="body">
     <Transition name="dialog-pop">
-    <div v-if="visible" v-modal="() => emit('close')" class="modal-backdrop dialog-blur" @mousedown.self="emit('close')" @keydown="handleKeydown">
-      <div class="modal-box">
+    <div v-if="visible" v-modal="() => emit('close')" class="modal-backdrop sl-scrim" @mousedown.self="emit('close')" @keydown="handleKeydown">
+      <div class="modal-box sl-glass-strong">
         <div class="modal-title">{{ t('rawSend.title') }}</div>
         <div class="modal-body">
           <div class="hint">{{ t('rawSend.hint') }}</div>
@@ -217,7 +217,7 @@ function handleKeydown(e: KeyboardEvent) {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55);
+
   display: flex;
   align-items: center;
   justify-content: center;
@@ -225,8 +225,8 @@ function handleKeydown(e: KeyboardEvent) {
 }
 
 .modal-box {
-  background: var(--bg-app);
-  border: 1px solid var(--border-strong);
+
+
   border-radius: var(--radius-lg);
   padding: 20px;
   min-width: 480px;
@@ -237,7 +237,7 @@ function handleKeydown(e: KeyboardEvent) {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  box-shadow: var(--shadow-lg);
+
 }
 
 .modal-title {

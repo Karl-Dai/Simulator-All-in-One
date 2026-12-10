@@ -141,8 +141,8 @@ function handleKeydown(e: KeyboardEvent) {
 <template>
   <Teleport to="body">
     <Transition name="dialog-pop">
-      <div v-if="visible" v-modal="() => emit('close')" class="modal-backdrop dialog-blur" @click="handleBackdropClick">
-        <div class="modal">
+      <div v-if="visible" v-modal="() => emit('close')" class="modal-backdrop sl-scrim" @click="handleBackdropClick">
+        <div class="modal sl-glass-strong">
           <div class="modal-header">
             <span class="modal-title">{{ t('batchWrite.title') }}</span>
             <AppButton variant="ghost" icon="x" class="btn-close" :aria-label="t('common.cancel')" @click="$emit('close')" />
@@ -209,7 +209,7 @@ function handleKeydown(e: KeyboardEvent) {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55);
+
   display: flex;
   align-items: center;
   justify-content: center;
@@ -217,8 +217,8 @@ function handleKeydown(e: KeyboardEvent) {
 }
 
 .modal {
-  background: var(--c-base);
-  border: 1px solid var(--c-surface1);
+
+
   border-radius: 8px;
   width: 420px;
   max-width: 90vw;
@@ -227,7 +227,7 @@ function handleKeydown(e: KeyboardEvent) {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+
 }
 
 .modal-header {

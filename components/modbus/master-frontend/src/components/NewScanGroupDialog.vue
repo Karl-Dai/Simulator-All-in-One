@@ -64,8 +64,8 @@ async function submit() {
 
 <template>
   <Teleport to="body">
-    <div v-if="show" class="modal-backdrop" @pointerdown.self.left="close">
-      <div class="modal-box" v-modal="close" :aria-label="t(group ? 'dialog.editScanGroup' : 'dialog.newScanGroup')">
+    <div v-if="show" class="modal-backdrop sl-scrim" @pointerdown.self.left="close">
+      <div class="modal-box sl-glass-strong" v-modal="close" :aria-label="t(group ? 'dialog.editScanGroup' : 'dialog.newScanGroup')">
         <div class="modal-title">{{ t(group ? 'dialog.editScanGroup' : 'dialog.newScanGroup') }}</div>
         <p v-if="group" class="form-hint">{{ t('dialog.editScanGroupHint') }}</p>
         <form class="modal-form" @submit.prevent="submit">
@@ -126,8 +126,8 @@ async function submit() {
 .modal-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 8px; }
 .modal-form { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 
-.modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000; }
-.modal-box { box-sizing: border-box; background: var(--c-base); border: 1px solid var(--c-surface1); border-radius: 8px; padding: 20px; width: 400px; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 8px 24px rgba(0,0,0,0.5); }
+.modal-backdrop { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 1000; }
+.modal-box { box-sizing: border-box; border-radius: 8px; padding: 20px; width: 400px; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); overflow: hidden; display: flex; flex-direction: column; }
 .modal-title { flex-shrink: 0;  font-size: 15px; font-weight: 600; color: var(--c-text); margin-bottom: 16px; }
 .modal-body {  border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 .modal-footer { flex-shrink: 0;  display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
