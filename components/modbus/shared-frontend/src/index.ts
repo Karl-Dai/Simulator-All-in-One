@@ -16,6 +16,7 @@ export { initTheme, useTheme, THEME_STORAGE_KEY } from './composables/useTheme'
 export type { ThemeMode, ResolvedTheme } from './composables/useTheme'
 
 // Value formatting
+export * from './composables/pointFormat'
 export {
   swapBytes16,
   toFloat32,

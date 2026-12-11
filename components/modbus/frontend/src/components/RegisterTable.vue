@@ -14,8 +14,9 @@ import SimulationSettingsDrawer from './SimulationSettingsDrawer.vue'
 import { useRegisterValues } from '../composables/useRegisterValues'
 import {
   formatU16, formatTypedValue, formatFloatPair, encodeTypedValue,
-  is32BitType, isFloatFormat as isFloatFmt,
-   type PointMutationInfo,
+  is32BitType, isBitArea, isFloatFormat as isFloatFmt,
+  pointTypeSummary, boundsForDataType,
+  type PointMutationInfo,
   type RegisterDef as Register, type ValueFormat,
 } from '../composables/useRegisterFormat'
 
@@ -84,8 +85,7 @@ async function deleteSelected() {
       }
     } catch (e) { await showAlert(t('parity.partialResult', { n: done, total: rows.length }) + '\n' + String(e)) }
     clearSelection()
-    refreshTree()
-    await loadRegisters()
+    await onRegisterSaved()
   } finally { actionBusy.value = false }
 }
 async function writeSelected() {
@@ -122,12 +122,13 @@ async function onDataSourceSaved() {
   await loadRegisters()
 }
 
-type ColumnKey = 'address' | 'name' | 'value' | 'comment'
-const COLUMN_STORAGE_KEY = 'modbussim.registerTable.columnWidths.v1'
-const columnMinimums: Record<ColumnKey, number> = { address: 80, name: 120, value: 100, comment: 140 }
-const columnWidths = ref<Record<ColumnKey, number>>({ address: 100, name: 180, value: 140, comment: 260 })
+type ColumnKey = 'address' | 'dataType' | 'name' | 'value' | 'comment'
+const COLUMN_STORAGE_KEY = 'modbussim.registerTable.columnWidths.v2'
+const columnMinimums: Record<ColumnKey, number> = { address: 90, dataType: 100, name: 120, value: 100, comment: 120 }
+const columnWidths = ref<Record<ColumnKey, number>>({ address: 120, dataType: 120, name: 165, value: 135, comment: 220 })
 const columnGridStyle = computed(() => ({
   '--col-address': `${columnWidths.value.address}px`,
+  '--col-data-type': `${columnWidths.value.dataType}px`,
   '--col-name': `${columnWidths.value.name}px`,
   '--col-value': `${columnWidths.value.value}px`,
   '--col-comment': `${columnWidths.value.comment}px`,
@@ -234,6 +235,13 @@ function currentValueFor(reg: { RegisterType: string; Address: number }): string
   return formatTypedValue(full, hi, lo)
 }
 
+function pointSummaryFor(reg: { RegisterType: string; Address: number }): string {
+  const full = registers.value.find(
+    (r) => r.RegisterType === reg.RegisterType && r.Address === reg.Address,
+  )
+  return full ? pointTypeSummary(full) : ''
+}
+
 function openSimulationSettings() {
   const reg = contextMenu.value.reg
   contextMenu.value.show = false
@@ -320,9 +328,23 @@ function getDisplayValue(reg: Register, index: number): string {
   return formatU16(getValue(reg), valueFormat.value)
 }
 
-function onRegisterSaved() {
+async function onRegisterSaved() {
   refreshTree()
-  registerRefreshKey.value++
+  await loadRegisters()
+  await refreshMutationIndicators()
+  const existing = new Map(registers.value.map(r => [`${r.RegisterType}-${r.Address}`, r]))
+  selectedRows.value = selectedRows.value
+    .map(r => existing.get(`${r.RegisterType}-${r.Address}`))
+    .filter((r): r is Register => !!r)
+  emitSelection()
+}
+
+function rowChanged(reg: Register): boolean {
+  if (changedKeys.value.has(`${reg.RegisterType}-${reg.Address}`)) return true
+  if (!isBitArea(reg.RegisterType) && is32BitType(reg.DataType)) {
+    return changedKeys.value.has(`${reg.RegisterType}-${reg.Address + 1}`)
+  }
+  return false
 }
 
 const filteredRegisters = computed(() => {
@@ -434,11 +456,23 @@ function selectRow(e: MouseEvent, reg: Register) {
 }
 
 function emitSelection() {
-  const regs = selectedRows.value.map(r => ({
-    Address: r.Address,
-    RegisterType: r.RegisterType,
-    Value: getValue(r),
-  }))
+  const regs: { Address: number; RegisterType: string; Value: number }[] = []
+  const seen = new Set<string>()
+  for (const r of selectedRows.value) {
+    const key0 = `${r.RegisterType}-${r.Address}`
+    if (!seen.has(key0)) {
+      seen.add(key0)
+      regs.push({ Address: r.Address, RegisterType: r.RegisterType, Value: getValue(r) })
+    }
+    if (!isBitArea(r.RegisterType) && is32BitType(r.DataType)) {
+      const addr1 = r.Address + 1
+      const key1 = `${r.RegisterType}-${addr1}`
+      if (!seen.has(key1)) {
+        seen.add(key1)
+        regs.push({ Address: addr1, RegisterType: r.RegisterType, Value: getValueByKey(r.RegisterType, addr1) })
+      }
+    }
+  }
   emit('register-select', regs)
 }
 
@@ -515,36 +549,71 @@ async function commitEdit() {
   if (!editingCell.value || !selectedConnectionId.value || selectedSlaveId.value === null) return
   const { Address: address, RegisterType } = editingCell.value
   const reg = registers.value.find(r => r.Address === address && r.RegisterType === RegisterType)
+  const rawInput = editValue.value.trim()
   editingCell.value = null
+  if (!rawInput) return
 
-  const needsFloat32Write = isFloatFormat.value || (valueFormat.value === 'auto' && reg && is32BitType(reg.DataType))
+  const needs32BitWrite = isFloatFormat.value || (valueFormat.value === 'auto' && reg && !isBitArea(RegisterType) && is32BitType(reg.DataType))
 
-  if (needsFloat32Write) {
-    const inputVal = parseFloat(editValue.value)
-    if (isNaN(inputVal)) return
+  if (needs32BitWrite) {
+    const inputVal = Number(rawInput)
+    if (!Number.isFinite(inputVal)) {
+      await showAlert(t('parity.invalidNumber'))
+      return
+    }
     let hi: number, lo: number
     if (isFloatFormat.value) {
+      if (!Number.isFinite(Math.fround(inputVal))) {
+        await showAlert(t('parity.invalidNumber'))
+        return
+      }
       const order = (valueFormat.value.replace('float32_', '').toUpperCase() as ByteOrder) || 'ABCD'
       ;[hi, lo] = float32ToU16Pair(inputVal, order)
     } else {
+      const b = boundsForDataType(reg!.DataType)
+      if ((b.integer && !Number.isInteger(inputVal)) || inputVal < b.min || inputVal > b.max || (reg!.DataType === 'float32' && !Number.isFinite(Math.fround(inputVal)))) {
+        await showAlert(t('parity.invalidNumber'))
+        return
+      }
       ;[hi, lo] = encodeTypedValue(inputVal, reg!.DataType, reg!.Endian)
     }
     await applyWrites(RegisterType, [[address, hi], [address + 1, lo]])
     return
   }
 
-  if (valueFormat.value === 'auto' && reg && reg.DataType === 'int16') {
-    const inputVal = Number(editValue.value)
-    if (isNaN(inputVal)) return
+  if (isBitType(RegisterType)) {
+    const lower = rawInput.toLowerCase()
+    let bitVal: number | null = null
+    if (lower === '1' || lower === 'true' || lower === 'on') bitVal = 1
+    else if (lower === '0' || lower === 'false' || lower === 'off') bitVal = 0
+    if (bitVal === null) {
+      await showAlert(t('parity.invalidNumber'))
+      return
+    }
+    await applyWrites(RegisterType, [[address, bitVal]])
+    return
+  }
+
+  const inputVal = Number(rawInput)
+  if (!Number.isFinite(inputVal) || !Number.isInteger(inputVal)) {
+    await showAlert(t('parity.invalidNumber'))
+    return
+  }
+  const signed16 = (valueFormat.value === 'auto' && reg?.DataType === 'int16') || valueFormat.value === 'signed'
+  if (signed16) {
+    if (inputVal < -32768 || inputVal > 32767) {
+      await showAlert(t('parity.invalidNumber'))
+      return
+    }
     const value = inputVal < 0 ? (inputVal + 0x10000) & 0xFFFF : inputVal & 0xFFFF
     await applyWrites(RegisterType, [[address, value]])
     return
   }
-
-  const inputVal = Number(editValue.value)
-  if (isNaN(inputVal)) return
-  const value = isBitType(RegisterType) ? (inputVal !== 0 ? 1 : 0) : inputVal
-  await applyWrites(RegisterType, [[address, value]])
+  if (inputVal < 0 || inputVal > 65535) {
+    await showAlert(t('parity.invalidNumber'))
+    return
+  }
+  await applyWrites(RegisterType, [[address, inputVal & 0xFFFF]])
 }
 
 function cancelEdit() {
@@ -573,6 +642,10 @@ async function deleteRegister() {
   const reg = contextMenu.value.reg
   contextMenu.value.show = false
   if (!reg || !selectedConnectionId.value || selectedSlaveId.value === null) return
+  if (selectedRows.value.length > 1 && isSelected(reg)) {
+    await deleteSelected()
+    return
+  }
   if (!(await showConfirm(t('errors.confirmDeleteRegister')))) return
   try {
     await App.RemoveRegister(selectedConnectionId.value, selectedSlaveId.value, reg.Address, reg.RegisterType)
@@ -580,15 +653,18 @@ async function deleteRegister() {
       selectedRows.value = selectedRows.value.filter(r => !(r.Address === reg.Address && r.RegisterType === reg.RegisterType))
       emitSelection()
     }
-    refreshTree()
-    await loadRegisters()
+    await onRegisterSaved()
   } catch (e) {
     await showAlert(String(e))
   }
 }
 
 function fmtAddress(reg: Register): string {
-  return formatAddress(reg.Address, addrMode.value)
+  const start = formatAddress(reg.Address, addrMode.value)
+  if (!isBitArea(reg.RegisterType) && is32BitType(reg.DataType)) {
+    return `${start}~${formatAddress(reg.Address + 1, addrMode.value)}`
+  }
+  return start
 }
 
 function toggleAddrMode() {
@@ -656,6 +732,7 @@ function toggleAddrMode() {
     >
       <div class="table-head">
         <div class="head-cell">{{ t('table.address') }}<span class="column-resizer" @pointerdown="startColumnResize($event, 'address')"></span></div>
+        <div class="head-cell">{{ t('table.dataType') }}<span class="column-resizer" @pointerdown="startColumnResize($event, 'dataType')"></span></div>
         <div class="head-cell">{{ t('dialog.simpleName') }}<span class="column-resizer" @pointerdown="startColumnResize($event, 'name')"></span></div>
         <div class="head-cell">{{ t('dialog.simpleValue') }}<span class="column-resizer" @pointerdown="startColumnResize($event, 'value')"></span></div>
         <div class="head-cell">{{ t('table.comment') }}<span class="column-resizer" @pointerdown="startColumnResize($event, 'comment')"></span></div>
@@ -667,7 +744,7 @@ function toggleAddrMode() {
           class="virtual-row"
           :class="{
             selected: isSelected(filteredRegisters[virtualRow.index]),
-            'value-changed': changedKeys.has(`${filteredRegisters[virtualRow.index].RegisterType}-${filteredRegisters[virtualRow.index].Address}`)
+            'value-changed': rowChanged(filteredRegisters[virtualRow.index])
           }"
           :style="{
             position: 'absolute',
@@ -681,6 +758,7 @@ function toggleAddrMode() {
           @contextmenu.prevent="showContextMenu($event, filteredRegisters[virtualRow.index])"
         >
           <span class="vcol col-addr" :title="fmtAddress(filteredRegisters[virtualRow.index])">{{ fmtAddress(filteredRegisters[virtualRow.index]) }}</span>
+          <span class="vcol col-datatype" :title="pointTypeSummary(filteredRegisters[virtualRow.index])">{{ pointTypeSummary(filteredRegisters[virtualRow.index]) }}</span>
           <span class="vcol col-name" :title="filteredRegisters[virtualRow.index].Name || '-'">
             <button
               class="mut-badge"
@@ -696,12 +774,12 @@ function toggleAddrMode() {
             >≈</button>
             {{ filteredRegisters[virtualRow.index].Name || '-' }}
           </span>
-          <span :class="['vcol', 'col-value', { wide: valueFormat === 'auto', 'value-highlight': changedKeys.has(`${filteredRegisters[virtualRow.index].RegisterType}-${filteredRegisters[virtualRow.index].Address}`) }]" @dblclick.stop="startEdit(filteredRegisters[virtualRow.index])">
+          <span :class="['vcol', 'col-value', { wide: valueFormat === 'auto', 'value-highlight': rowChanged(filteredRegisters[virtualRow.index]) }]" @dblclick.stop="startEdit(filteredRegisters[virtualRow.index])">
             <template v-if="editingCell?.Address === filteredRegisters[virtualRow.index].Address && editingCell?.RegisterType === filteredRegisters[virtualRow.index].RegisterType">
               <input
                 v-model="editValue"
                 class="edit-input"
-                :type="valueFormat === 'auto' || isFloatFormat ? 'text' : 'number'"
+                type="text"
                 autofocus
                 @blur="commitEdit"
                 @keydown="handleEditKeydown"
@@ -716,7 +794,7 @@ function toggleAddrMode() {
                 {{ getValue(filteredRegisters[virtualRow.index]) ? 'ON' : 'OFF' }}
               </span>
               <span v-else-if="isDisplayCompanion(filteredRegisters[virtualRow.index], virtualRow.index)" class="companion-value">&#x22EF;</span>
-              <span v-else-if="valueFormat === 'auto' || isFloatFormat" class="num-value" :title="valueFormat === 'auto' ? `${filteredRegisters[virtualRow.index].DataType} (${filteredRegisters[virtualRow.index].Endian})` : ''">{{ getDisplayValue(filteredRegisters[virtualRow.index], virtualRow.index) }}</span>
+              <span v-else-if="valueFormat === 'auto' || isFloatFormat" class="num-value" :title="valueFormat === 'auto' ? pointTypeSummary(filteredRegisters[virtualRow.index]) : ''">{{ getDisplayValue(filteredRegisters[virtualRow.index], virtualRow.index) }}</span>
               <span v-else class="num-value">{{ formatU16(getValue(filteredRegisters[virtualRow.index]), valueFormat) }}</span>
             </template>
           </span>
@@ -734,7 +812,11 @@ function toggleAddrMode() {
     >
       <div class="context-menu-item" @click="editTarget = contextMenu.reg ?? undefined; showEditModal = true; closeContextMenu()">{{ t('common.edit') }}</div>
       <div class="context-menu-item" @click="openSimulationSettings">{{ t('simulationSettings.open') }}</div>
-      <div class="context-menu-item danger" @click="deleteRegister">{{ t('registerEdit.deleteRegister') }}</div>
+      <div class="context-menu-item danger" @click="deleteRegister">
+        {{ selectedRows.length > 1 && contextMenu.reg && isSelected(contextMenu.reg)
+          ? t('registerTable.deleteSelectedCount', { n: selectedRows.length })
+          : t('registerEdit.deleteRegister') }}
+      </div>
     </div>
 
     <RegisterCsvDialog v-if="showCsvImport && selectedConnectionId && selectedSlaveId !== null"
@@ -744,6 +826,7 @@ function toggleAddrMode() {
     <RegisterModal
       :show="showAddModal"
       mode="add"
+      :default-register-type="selectedRegisterType"
       :existing-registers="registers"
       :connection-id="selectedConnectionId ?? ''"
       :slave-id="selectedSlaveId ?? 0"
@@ -778,6 +861,7 @@ function toggleAddrMode() {
       :selected-regs="simTargetRegs"
       :active-rows="mutationRows"
       :current-value-for="currentValueFor"
+      :point-summary-for="pointSummaryFor"
       @close="showSimDrawer = false"
       @changed="onSimDrawerChanged"
     />
@@ -785,6 +869,7 @@ function toggleAddrMode() {
     <!-- Batch Add Modal -->
     <BatchAddModal
       :show="showBatchModal"
+      :default-register-type="selectedRegisterType"
       :existing-registers="registers"
       :connection-id="selectedConnectionId ?? ''"
       :slave-id="selectedSlaveId ?? 0"
@@ -934,7 +1019,7 @@ function toggleAddrMode() {
 .table-head,
 .virtual-row {
   display: grid;
-  grid-template-columns: var(--col-address) var(--col-name) var(--col-value) var(--col-comment);
+  grid-template-columns: var(--col-address) var(--col-data-type) var(--col-name) var(--col-value) var(--col-comment);
   min-width: var(--table-min-width);
 }
 
@@ -1101,13 +1186,24 @@ function toggleAddrMode() {
   color: var(--c-surface1);
 }
 
-.virtual-row.Value-changed {
+.virtual-row.selected .col-datatype {
+  color: var(--c-base);
+}
+
+.virtual-row.value-changed {
   background: rgba(250, 179, 135, 0.18);
   transition: background 0.6s ease-out;
 }
 
-.virtual-row.Value-changed.selected {
+.virtual-row.value-changed.selected {
   background: var(--c-blue);
+}
+
+.col-datatype {
+  min-width: 0;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-size: 11px;
+  color: var(--c-subtext0);
 }
 
 .col-value.value-highlight {

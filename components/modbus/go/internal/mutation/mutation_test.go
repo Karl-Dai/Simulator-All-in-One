@@ -200,3 +200,63 @@ func TestNormalizeAcceptsAndClamps(t *testing.T) {
 		t.Error("min above max should be rejected for register areas")
 	}
 }
+
+func TestComputeNextValueClampsBoundsToDataTypeRange(t *testing.T) {
+	// Unsigned 16-bit with negative Min must bounce at 0 instead of stalling forever.
+	cfg := Config{Enabled: true, Mode: ModeDecrement, PeriodMs: 100, Step: 1, Min: -100, Max: 2}
+	v, d := ComputeNextValue(1, register.TypeUInt16, cfg, Down)
+	if v != 0 || d != Up {
+		t.Fatalf("uint16 bounce at 0: got v=%v dir=%v, want 0/Up", v, d)
+	}
+	v, d = ComputeNextValue(v, register.TypeUInt16, cfg, d)
+	if v != 1 || d != Up {
+		t.Fatalf("uint16 rebound: got v=%v dir=%v, want 1/Up", v, d)
+	}
+
+	// Fractional step on integer type must still advance instead of rounding back to current.
+	cfg = Config{Enabled: true, Mode: ModeIncrement, PeriodMs: 100, Step: 0.4, Min: 0, Max: 5}
+	v, d = ComputeNextValue(0, register.TypeUInt16, cfg, Up)
+	if v != 1 || d != Up {
+		t.Fatalf("uint16 fractional step: got v=%v dir=%v, want 1/Up", v, d)
+	}
+}
+
+func TestApplyPointMutation32BitAllByteOrders(t *testing.T) {
+	orders := []register.Endian{
+		register.EndianBig,       // ABCD
+		register.EndianLittle,    // CDAB
+		register.EndianMidBig,    // BADC
+		register.EndianMidLittle, // DCBA
+	}
+	for _, order := range orders {
+		for _, tc := range []struct {
+			typ   register.DataType
+			start float64
+			step  float64
+			min   float64
+			max   float64
+			want  float64
+		}{
+			{register.TypeUInt32, 70000, 10, 0, 100000, 70010},
+			{register.TypeInt32, -10, 5, -100, 100, -5},
+			{register.TypeFloat, 1.5, 0.25, -10, 10, 1.75},
+		} {
+			m := register.NewRegisterMap()
+			encoded, err := register.EncodeValue(tc.start, tc.typ, order)
+			if err != nil {
+				t.Fatalf("encode %s/%s: %v", tc.typ, order, err)
+			}
+			m.WriteHoldingRegisters(10, encoded)
+			def := register.RegisterDef{Address: 10, RegisterType: register.HoldingRegType, DataType: tc.typ, Endian: order}
+			cfg := Config{Enabled: true, Mode: ModeIncrement, PeriodMs: 100, Step: tc.step, Min: tc.min, Max: tc.max}
+			ApplyPointMutation(m, def, cfg, Up)
+			got, err := register.DecodeValue([]uint16{m.HoldingRegisters[10], m.HoldingRegisters[11]}, tc.typ, order)
+			if err != nil {
+				t.Fatalf("decode %s/%s: %v", tc.typ, order, err)
+			}
+			if got != tc.want {
+				t.Errorf("%s/%s: got %v, want %v", tc.typ, order, got, tc.want)
+			}
+		}
+	}
+}

@@ -3,8 +3,10 @@ import { ref, inject, watch, onMounted, onUnmounted, computed, type Ref } from '
 import * as App from '../../wailsjs/go/main/App'
 import { EventsOn } from '../../wailsjs/runtime/runtime'
 import { useVirtualizer } from '@tanstack/vue-virtual'
-import { useI18n } from 'shared-frontend'
-import type { ScanGroupInfo, RegisterValueDto, PollDataPayload, PollErrorPayload } from '../types'
+import { formatAddress, isFloatFormat, useI18n, type ValueFormat } from 'shared-frontend'
+import { scanRows } from '../scanPoints'
+import ScanPointsDialog from './ScanPointsDialog.vue'
+import type { ScanGroupInfo, RegisterValueDto, PollDataPayload, PollErrorPayload, ScanPoint } from '../types'
 
 const { t } = useI18n()
 
@@ -18,24 +20,21 @@ const addrMode = inject<Ref<'hex' | 'dec'>>('addrMode')!
 const dataRefreshKey = inject<Ref<number>>('dataRefreshKey', ref(0))
 
 const values = ref<RegisterValueDto[]>([])
-const selectedIndices = ref<Set<number>>(new Set())
-const lastClickedIndex = ref<number>(-1)
+const selectedAddresses = ref<Set<number>>(new Set())
+const lastClickedAddress = ref<number>(-1)
 const searchFilter = ref('')
 const lastUpdated = ref('')
 const errorMsg = ref('')
 
-// Display format for register values
-type DisplayFormat = 'unsigned' | 'signed' | 'hex' | 'binary' | 'float32_abcd' | 'float32_cdab'
-const displayFormat = ref<DisplayFormat>('unsigned')
+const editingPoints = ref(false)
+const refreshTree = inject<() => void>('refreshTree', () => {})
+const displayFormat = ref<ValueFormat>('auto')
 
-const formatOptions: { value: DisplayFormat; label: string }[] = [
-  { value: 'unsigned', label: 'Unsigned' },
-  { value: 'signed', label: 'Signed' },
-  { value: 'hex', label: 'Hex' },
-  { value: 'binary', label: 'Binary' },
-  { value: 'float32_abcd', label: 'Float AB CD' },
-  { value: 'float32_cdab', label: 'Float CD AB' },
-]
+const formats: ValueFormat[] = ['auto', 'unsigned', 'signed', 'hex', 'binary', 'float32_abcd', 'float32_cdab', 'float32_badc', 'float32_dcba']
+const formatLabels: Record<ValueFormat, string> = {
+  auto: 'auto', unsigned: 'unsigned', signed: 'signed', hex: 'hex', binary: 'binary',
+  float32_abcd: 'floatABCD', float32_cdab: 'floatCDAB', float32_badc: 'floatBADC', float32_dcba: 'floatDCBA',
+}
 
 let unlisten: (() => void) | null = null
 let unlistenError: (() => void) | null = null
@@ -101,7 +100,10 @@ onUnmounted(() => { selectionGeneration++; unlisten?.(); unlistenError?.(); stop
 watch([selectedConnectionId, selectedScanGroup], async (_value, _old, onCleanup) => {
   const generation = ++selectionGeneration
   onCleanup(() => { selectionGeneration++; stopPollTimer() })
-  selectedIndices.value.clear()
+  selectedAddresses.value.clear()
+  lastClickedAddress.value = -1
+  editingPoints.value = false
+  displayFormat.value = 'auto'
   values.value = []
   lastUpdated.value = ''
   errorMsg.value = ''
@@ -112,125 +114,25 @@ watch([selectedConnectionId, selectedScanGroup], async (_value, _old, onCleanup)
   if (generation === selectionGeneration) startPollTimer()
 }, { immediate: true })
 
-// --- Format helpers ---
-
-function fmtSigned(v: number): string {
-  const n = v & 0xFFFF
-  return (n >= 0x8000 ? n - 0x10000 : n).toString()
-}
-
-function fmtHex(v: number): string {
-  return '0x' + (v & 0xFFFF).toString(16).toUpperCase().padStart(4, '0')
-}
-
-function fmtBinary(v: number): string {
-  const b = (v & 0xFFFF).toString(2).padStart(16, '0')
-  return `${b.slice(0, 4)} ${b.slice(4, 8)} ${b.slice(8, 12)} ${b.slice(12)}`
-}
-
-function toFloat32(hi: number, lo: number): string {
-  const buf = new ArrayBuffer(4)
-  const view = new DataView(buf)
-  view.setUint16(0, hi & 0xFFFF)
-  view.setUint16(2, lo & 0xFFFF)
-  return view.getFloat32(0).toPrecision(7)
-}
-
-const isBoolScanGroup = computed(() => {
-  if (!selectedScanGroup.value) return false
-  return selectedScanGroup.value.Function === 'read_coils' || selectedScanGroup.value.Function === 'read_discrete_inputs'
+const isBoolScanGroup = computed(() => ['read_coils', 'read_discrete_inputs'].includes(selectedScanGroup.value?.Function ?? ''))
+const points = computed(() => selectedScanGroup.value?.Points ?? [])
+const pointColumns = computed(() => points.value.length > 0 && displayFormat.value === 'auto')
+const rows = computed(() => scanRows(values.value, points.value, displayFormat.value, isBoolScanGroup.value, selectedScanGroup.value?.StartAddress ?? 0))
+const displayRows = computed(() => {
+  const q = searchFilter.value.trim().toLowerCase()
+  if (!q) return rows.value
+  return rows.value.filter(row =>
+    row.alias.toLowerCase().includes(q) || row.value.toLowerCase().includes(q) ||
+    row.registers.some(r => String(r.Address).includes(q) || formatAddress(r.Address, 'hex').toLowerCase().includes(q)))
 })
 
-const isFloat = computed(() => displayFormat.value === 'float32_abcd' || displayFormat.value === 'float32_cdab')
-
-const filteredValues = computed(() => {
-  if (!searchFilter.value) return values.value
-  const q = searchFilter.value.toLowerCase()
-  return values.value.filter(v => {
-    const hexAddr = '0x' + v.Address.toString(16).toUpperCase().padStart(4, '0')
-    return hexAddr.toLowerCase().includes(q) ||
-      v.Address.toString().includes(q) ||
-      v.DisplayValue.toLowerCase().includes(q)
-  })
-})
-
-// Build display rows: for float32 formats, merge consecutive register pairs
-interface DisplayRow {
-  Address: number
-  rawDisplay: string
-  valueDisplay: string
-  IsBool: boolean
-  RawValue: number
-  // original indices for selection
-  sourceIndices: number[]
+function pointsSaved(updated: ScanPoint[]) {
+  if (selectedScanGroup.value) selectedScanGroup.value.Points = updated
+  displayFormat.value = 'auto'
+  clearSelection()
+  refreshTree()
+  editingPoints.value = false
 }
-
-const displayRows = computed<DisplayRow[]>(() => {
-  const src = filteredValues.value
-  if (src.length === 0) return []
-
-  if (isBoolScanGroup.value) {
-    return src.map((v, i) => ({
-      Address: v.Address,
-      rawDisplay: '',
-      valueDisplay: '',
-      IsBool: true,
-      RawValue: Number(v.RawValue),
-      sourceIndices: [i],
-    }))
-  }
-
-  const fmt = displayFormat.value
-
-  if (fmt === 'float32_abcd' || fmt === 'float32_cdab') {
-    const rows: DisplayRow[] = []
-    for (let i = 0; i < src.length - 1; i += 2) {
-      const hi = Number(src[i].RawValue)
-      const lo = Number(src[i + 1].RawValue)
-      const fv = fmt === 'float32_abcd' ? toFloat32(hi, lo) : toFloat32(lo, hi)
-      rows.push({
-        Address: src[i].Address,
-        rawDisplay: `${fmtHex(hi)} ${fmtHex(lo)}`,
-        valueDisplay: fv,
-        IsBool: false,
-        RawValue: hi,
-        sourceIndices: [i, i + 1],
-      })
-    }
-    // odd last register
-    if (src.length % 2 !== 0) {
-      const last = src[src.length - 1]
-      rows.push({
-        Address: last.Address,
-        rawDisplay: fmtHex(Number(last.RawValue)),
-        valueDisplay: '-',
-        IsBool: false,
-        RawValue: Number(last.RawValue),
-        sourceIndices: [src.length - 1],
-      })
-    }
-    return rows
-  }
-
-  return src.map((v, i) => {
-    const raw = Number(v.RawValue)
-    let valueDisplay: string
-    switch (fmt) {
-      case 'signed': valueDisplay = fmtSigned(raw); break
-      case 'hex': valueDisplay = fmtHex(raw); break
-      case 'binary': valueDisplay = fmtBinary(raw); break
-      default: valueDisplay = raw.toString(); break
-    }
-    return {
-      Address: v.Address,
-      rawDisplay: raw.toString(),
-      valueDisplay,
-      IsBool: false,
-      RawValue: raw,
-      sourceIndices: [i],
-    }
-  })
-})
 
 // Virtual scrolling
 const scrollContainerRef = ref<HTMLElement | null>(null)
@@ -244,8 +146,7 @@ const rowVirtualizer = useVirtualizer(computed(() => ({
 })))
 
 function fmtAddress(addr: number): string {
-  if (addrMode.value === 'dec') return addr.toString()
-  return '0x' + addr.toString(16).toUpperCase().padStart(4, '0')
+  return formatAddress(addr, addrMode.value)
 }
 
 function toggleAddrMode() {
@@ -253,41 +154,31 @@ function toggleAddrMode() {
 }
 
 function handleRowClick(index: number, event: MouseEvent | KeyboardEvent) {
+  const address = displayRows.value[index]!.address
+  const previous = displayRows.value.findIndex(row => row.address === lastClickedAddress.value)
   if (event.ctrlKey || event.metaKey) {
-    if (selectedIndices.value.has(index)) {
-      selectedIndices.value.delete(index)
-    } else {
-      selectedIndices.value.add(index)
-    }
-  } else if (event.shiftKey && lastClickedIndex.value >= 0) {
-    const start = Math.min(lastClickedIndex.value, index)
-    const end = Math.max(lastClickedIndex.value, index)
-    for (let i = start; i <= end; i++) {
-      selectedIndices.value.add(i)
-    }
+    if (selectedAddresses.value.has(address)) selectedAddresses.value.delete(address)
+    else selectedAddresses.value.add(address)
+  } else if (event.shiftKey && previous >= 0) {
+    for (const row of displayRows.value.slice(Math.min(previous, index), Math.max(previous, index) + 1))
+      selectedAddresses.value.add(row.address)
   } else {
-    selectedIndices.value.clear()
-    selectedIndices.value.add(index)
+    selectedAddresses.value = new Set([address])
   }
-  lastClickedIndex.value = index
+  lastClickedAddress.value = address
   emitSelection()
 }
 
 function emitSelection() {
-  // Map display row selection back to original values
-  const selected: RegisterValueDto[] = []
-  for (const idx of selectedIndices.value) {
-    const row = displayRows.value[idx]
-    if (row) {
-      for (const si of row.sourceIndices) {
-        if (filteredValues.value[si]) {
-          selected.push(filteredValues.value[si])
-        }
-      }
-    }
-  }
-  emit('register-select', selected)
+  emit('register-select', displayRows.value.filter(row => selectedAddresses.value.has(row.address)).flatMap(row => row.registers))
 }
+
+function clearSelection() {
+  selectedAddresses.value.clear()
+  lastClickedAddress.value = -1
+  emit('register-select', [])
+}
+watch([displayFormat, searchFilter], clearSelection)
 
 const fcLabel = computed(() => {
   if (!selectedScanGroup.value) return ''
@@ -300,19 +191,8 @@ const fcLabel = computed(() => {
   return map[selectedScanGroup.value.Function] || selectedScanGroup.value.Function
 })
 
-// Column header for value
-const valueColumnLabel = computed(() => {
-  if (isBoolScanGroup.value) return t('dialog.simpleValue')
-  const map: Record<string, string> = {
-    unsigned: 'Unsigned',
-    signed: 'Signed',
-    hex: 'Hex',
-    binary: 'Binary',
-    float32_abcd: 'Float AB CD',
-    float32_cdab: 'Float CD AB',
-  }
-  return map[displayFormat.value] || t('dialog.simpleValue')
-})
+const valueColumnLabel = computed(() => isBoolScanGroup.value || displayFormat.value === 'auto'
+  ? t('dialog.simpleValue') : t('formats.' + formatLabels[displayFormat.value]))
 </script>
 
 <template>
@@ -328,17 +208,21 @@ const valueColumnLabel = computed(() => {
 
         <!-- Format selector (only for register types, not booleans) -->
         <select v-if="!isBoolScanGroup" v-model="displayFormat" class="format-select">
-          <option v-for="opt in formatOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+          <option v-for="fmt in formats" :key="fmt" :value="fmt">{{ t('formats.' + formatLabels[fmt]) }}</option>
         </select>
+
+        <button class="mode-btn" @click="editingPoints = true">{{ t('dataTable.configurePoints') }}</button>
+        <ScanPointsDialog v-if="editingPoints && selectedConnectionId" :connection-id="selectedConnectionId" :group="selectedScanGroup"
+          @close="editingPoints = false" @saved="pointsSaved" />
 
         <input
           v-model="searchFilter"
           class="search-input"
           type="text"
-          :placeholder="t('dataTable.searchAddress')"
+          :placeholder="t('registerTable.searchPlaceholder')"
         />
         <button class="mode-btn" @click="toggleAddrMode">{{ addrMode === 'hex' ? 'HEX' : 'DEC' }}</button>
-        <span class="register-count">{{ t('table.itemCount', { count: filteredValues.length }) }}</span>
+        <span class="register-count">{{ t('table.itemCount', { count: displayRows.length }) }}</span>
       </div>
 
       <div v-if="errorMsg && values.length > 0" class="read-error" role="alert">{{ t('dataTable.readFailed', { error: errorMsg }) }}</div>
@@ -353,18 +237,22 @@ const valueColumnLabel = computed(() => {
         <div class="error-text">{{ errorMsg }}</div>
       </div>
 
-      <div v-else ref="scrollContainerRef" class="table-scroll" :style="{ '--table-min-width': isBoolScanGroup ? '260px' : '430px' }">
+      <div v-else ref="scrollContainerRef" class="table-scroll" :style="{ '--table-min-width': pointColumns ? '560px' : isBoolScanGroup ? '260px' : '430px' }">
         <table class="table">
           <colgroup>
-            <col style="width: 90px" />
+            <col v-if="pointColumns" style="width: 130px" />
+            <col style="width: 122px" />
+            <col v-if="pointColumns" style="width: 116px" />
             <col v-if="!isBoolScanGroup" style="width: 120px" />
             <col />
           </colgroup>
           <thead>
             <tr>
+              <th v-if="pointColumns" class="col-name">{{ t('dataTable.alias') }}</th>
               <th class="col-addr">{{ t('table.address') }}</th>
-              <th v-if="!isBoolScanGroup && !isFloat" class="col-raw">{{ t('table.rawValue') }}</th>
-              <th v-if="isFloat" class="col-raw">{{ t('table.rawBytes') }}</th>
+              <th v-if="pointColumns" class="col-type">{{ t('table.dataType') }}</th>
+              <th v-if="!isBoolScanGroup && !isFloatFormat(displayFormat)" class="col-raw">{{ t('table.rawValue') }}</th>
+              <th v-if="isFloatFormat(displayFormat)" class="col-raw">{{ t('table.rawBytes') }}</th>
               <th class="col-display">{{ valueColumnLabel }}</th>
             </tr>
           </thead>
@@ -372,9 +260,9 @@ const valueColumnLabel = computed(() => {
         <div class="virtual-body" :style="{ height: `${rowVirtualizer.getTotalSize()}px`, position: 'relative' }">
           <div
             v-for="virtualRow in rowVirtualizer.getVirtualItems()"
-            :key="displayRows[virtualRow.index]?.Address ?? virtualRow.index"
+            :key="displayRows[virtualRow.index]?.address ?? virtualRow.index"
             class="virtual-row" role="button" tabindex="0"
-            :class="{ selected: selectedIndices.has(virtualRow.index) }"
+            :class="{ selected: selectedAddresses.has(displayRows[virtualRow.index].address) }"
             :style="{
               position: 'absolute',
               top: 0,
@@ -387,21 +275,23 @@ const valueColumnLabel = computed(() => {
             @keydown.enter.prevent="handleRowClick(virtualRow.index, $event)"
             @keydown.space.prevent="handleRowClick(virtualRow.index, $event)"
           >
-            <span class="vcol col-addr">{{ fmtAddress(displayRows[virtualRow.index].Address) }}</span>
+            <span v-if="pointColumns" class="vcol col-name" :title="displayRows[virtualRow.index].alias">{{ displayRows[virtualRow.index].alias || '—' }}</span>
+            <span class="vcol col-addr">{{ displayRows[virtualRow.index].registers.map(r => fmtAddress(r.Address)).join('–') }}</span>
+            <span v-if="pointColumns" class="vcol col-type">{{ displayRows[virtualRow.index].type }}</span>
 
             <!-- Bool -->
-            <template v-if="displayRows[virtualRow.index].IsBool">
+            <template v-if="isBoolScanGroup">
               <span class="vcol col-display">
-                <span :class="['bool-value', displayRows[virtualRow.index].RawValue !== 0 ? 'on' : 'off']">
-                  {{ displayRows[virtualRow.index].RawValue !== 0 ? 'ON' : 'OFF' }}
+                <span :class="['bool-value', displayRows[virtualRow.index].registers[0].RawValue !== 0 ? 'on' : 'off']">
+                  {{ displayRows[virtualRow.index].registers[0].RawValue !== 0 ? 'ON' : 'OFF' }}
                 </span>
               </span>
             </template>
 
             <!-- Register -->
             <template v-else>
-              <span class="vcol col-raw">{{ displayRows[virtualRow.index].rawDisplay }}</span>
-              <span class="vcol col-display">{{ displayRows[virtualRow.index].valueDisplay }}</span>
+              <span class="vcol col-raw">{{ displayRows[virtualRow.index].raw }}</span>
+              <span class="vcol col-display">{{ displayRows[virtualRow.index].value }}</span>
             </template>
           </div>
         </div>
@@ -578,7 +468,7 @@ const valueColumnLabel = computed(() => {
 
 .col-addr {
   font-family: var(--font-mono);
-  width: 90px;
+  width: 122px;
   color: var(--c-blue);
 }
 
@@ -644,9 +534,9 @@ const valueColumnLabel = computed(() => {
 }
 
 .vcol.col-addr {
-  flex: 0 0 90px;
-  width: 90px;
-  min-width: 90px;
+  flex: 0 0 122px;
+  width: 122px;
+  min-width: 122px;
 }
 
 .vcol.col-raw {
@@ -656,6 +546,9 @@ const valueColumnLabel = computed(() => {
   font-family: monospace;
   color: var(--c-subtext0);
 }
+
+.vcol.col-name { flex: 0 0 130px; }
+.vcol.col-type { flex: 0 0 116px; }
 
 .vcol.col-display {
   flex: 1;

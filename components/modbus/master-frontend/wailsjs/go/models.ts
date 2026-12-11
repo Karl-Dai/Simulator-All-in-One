@@ -51,6 +51,7 @@ export namespace masterstate {
 	}
 	
 	export interface ScanGroup {
+	    Points?: project.ScanPoint[];
 	    ID: string;
 	    Name: string;
 	    Function: string;
@@ -101,6 +102,12 @@ export namespace project {
 	    IntervalMS: number;
 	    MaxReadRegisters: number;
 	    MaxReadBits: number;
+	}
+	export interface ScanPoint {
+	    Address: number;
+	    Name: string;
+	    DataType: string;
+	    Endian: string;
 	}
 	export interface SerialConfig {
 	    Port: string;

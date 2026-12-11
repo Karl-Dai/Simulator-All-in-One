@@ -166,6 +166,9 @@ func (m *Manager) UpdateRegister(req UpdateRegisterRequest) error {
 	newKey := pointKey{SlaveID: req.SlaveID, RegisterType: replacement.RegisterType, Address: replacement.Address}
 	if stored, ok := conn.points[oldKey]; ok {
 		delete(conn.points, oldKey)
+		if stored.mutation != nil {
+			_ = mutation.Normalize(replacement.RegisterType, stored.mutation)
+		}
 		conn.points[newKey] = stored
 		conn.simulator.MovePoint(req.SlaveID, original, replacement)
 	}
@@ -233,7 +236,8 @@ func (m *Manager) ReadRegister(connectionID string, slaveID uint8, registerType 
 	return RegisterValueInfo{Address: address, Value: value}, nil
 }
 
-// ReadRegistersBulk returns every defined point of one area, in definition order.
+// ReadRegistersBulk returns every raw register word occupied by defined points
+// of one area (including the companion word of 32-bit points), in definition order.
 func (m *Manager) ReadRegistersBulk(connectionID string, slaveID uint8, registerType string) ([]RegisterValueInfo, error) {
 	area, err := parseRegisterType(registerType)
 	if err != nil {
@@ -251,10 +255,19 @@ func (m *Manager) ReadRegistersBulk(connectionID string, slaveID uint8, register
 			if def.RegisterType != area {
 				continue
 			}
-			out = append(out, RegisterValueInfo{
-				Address: def.Address,
-				Value:   rawValue(device.RegisterMap, area, def.Address),
-			})
+			start, end, ok := register.OccupiedRange(def)
+			if !ok {
+				continue
+			}
+			for addr := start; ; addr++ {
+				out = append(out, RegisterValueInfo{
+					Address: addr,
+					Value:   rawValue(device.RegisterMap, area, addr),
+				})
+				if addr == end {
+					break
+				}
+			}
 		}
 	})
 	if err != nil {
@@ -440,10 +453,11 @@ func (m *Manager) ImportRegisters(req ImportRegistersRequest) (int, error) {
 		return 0, err
 	}
 
-	// The imported points carry their simulation config, so the registry is
-	// rebuilt from them. Rust leaves an imported config inert until the point is
-	// edited again; here it starts driving at once.
-	conn.resetPointConfigs(req.SlaveID)
+	// In replace mode, rebuild simulation configs from the imported set.
+	// In append mode (e.g. batch add), preserve existing points' simulation configs.
+	if replace {
+		conn.resetPointConfigs(req.SlaveID)
+	}
 	for i, point := range req.Points {
 		def := imported[i]
 		mutationCfg, sourceCfg := point.ToMutation(), point.ToDataSource()

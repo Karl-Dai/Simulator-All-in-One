@@ -4,10 +4,12 @@ package main
 
 import (
 	"context"
-	"github.com/Karl-Dai/Simulator-All-in-One/storage/go"
 	"github.com/Karl-Dai/ModbusSim/go/internal/masterstate"
+	"github.com/Karl-Dai/ModbusSim/go/internal/project"
+	"github.com/Karl-Dai/Simulator-All-in-One/storage/go"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -126,4 +128,63 @@ func TestSuiteRejectsUnsupportedSQLiteProjectVersion(t *testing.T) {
 	if len(a.ListConnections()) != 1 {
 		t.Fatal("unsupported project replaced workspace")
 	}
+}
+
+func TestScanPointsAreScopedValidatedAndPersisted(t *testing.T) {
+	t.Setenv("SIMLAB_DATA_DIR", t.TempDir())
+	a := persistedApp(t)
+	conn, err := a.CreateConnection(masterstate.DefaultSettings())
+	if err != nil {
+		t.Fatal(err)
+	}
+	group, err := a.AddScanGroup(conn.ID, masterstate.ScanGroup{Function: "read_input_registers", StartAddress: 65532, Quantity: 4, IntervalMS: 1000, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := a.AddScanGroup(conn.ID, group)
+	if err != nil {
+		t.Fatal(err)
+	}
+	points := []project.ScanPoint{{Address: 65532, Name: "level", DataType: "float32", Endian: "mid_little"}, {Address: 65534, Name: "flags", DataType: "uint16"}}
+	if err = a.SetScanPoints(conn.ID, group.ID, nil, points); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []project.ScanPoint{
+		{Address: 65533, DataType: "uint16"}, {Address: 65535, DataType: "float32"}, {Address: 65531, DataType: "uint16"},
+		{Address: 65535, DataType: "invalid"}, {Address: 65535, DataType: "int16", Endian: "invalid"},
+	} {
+		if err = a.SetScanPoints(conn.ID, group.ID, points, append(slices.Clone(points), bad)); err == nil {
+			t.Fatalf("accepted %+v", bad)
+		}
+	}
+	if err = a.SetScanPoints(conn.ID, group.ID, nil, nil); err == nil {
+		t.Fatal("stale edit overwrote points")
+	}
+	group.Name = "renamed" // Simulate an older scan settings form.
+	if err = a.UpdateScanGroup(conn.ID, group); err != nil {
+		t.Fatal(err)
+	}
+	group.Quantity = 1
+	if err = a.UpdateScanGroup(conn.ID, group); err == nil {
+		t.Fatal("accepted a scan range that cuts a point in half")
+	}
+	check := func(app *App) {
+		t.Helper()
+		groups, err := app.ListScanGroups(conn.ID)
+		if err != nil || len(groups) != 2 || !slices.Equal(groups[0].Points, points) || groups[1].ID != other.ID || len(groups[1].Points) != 0 {
+			t.Fatalf("groups %+v: %v", groups, err)
+		}
+	}
+	check(persistedApp(t))
+	path := filepath.Join(t.TempDir(), "points.saioproj")
+	if err = a.SaveProject(path); err != nil {
+		t.Fatal(err)
+	}
+	if err = a.SetScanPoints(conn.ID, group.ID, points, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = a.LoadProject(path); err != nil {
+		t.Fatal(err)
+	}
+	check(a)
 }

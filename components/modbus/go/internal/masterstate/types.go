@@ -85,6 +85,7 @@ type ConnectionInfo struct {
 	ScanGroupCount int
 }
 type ScanGroup struct {
+	Points       []project.ScanPoint `json:"Points,omitempty"`
 	ID           string
 	Name         string
 	Function     string

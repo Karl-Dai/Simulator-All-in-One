@@ -258,10 +258,19 @@ type DataSource struct {
 	LoopPlayback bool     `json:"LoopPlayback,omitempty"`
 }
 
+// ScanPoint describes how a master displays a value within a scan group.
+type ScanPoint struct {
+	Address  uint16
+	Name     string
+	DataType register.DataType
+	Endian   register.Endian
+}
+
 // ScanGroup is a periodic read performed by a master project.
 type ScanGroup struct {
-	UseDefaultSlaveID bool   `json:"UseDefaultSlaveID,omitempty"`
-	ID                string `json:"ID,omitempty"`
+	Points            []ScanPoint `json:"Points,omitempty"`
+	UseDefaultSlaveID bool        `json:"UseDefaultSlaveID,omitempty"`
+	ID                string      `json:"ID,omitempty"`
 	Name              string
 	SlaveID           uint8
 	FunctionCode      uint8

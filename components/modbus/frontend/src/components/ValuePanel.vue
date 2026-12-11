@@ -69,9 +69,14 @@ const panelTitle = computed(() => {
 const rawValue = computed(() => firstReg.value ? firstReg.value.Value & 0xFFFF : 0)
 const { signed16, unsigned16, hex16, binary16 } = use16BitFormat(rawValue)
 
+const contiguousSelection = computed(() => allSameType.value && sortedRegs.value.every((reg, index, regs) =>
+  Number.isInteger(reg.Address) && reg.Address >= 0 && reg.Address <= 65535
+  && (index === 0 || reg.Address === regs[index - 1].Address + 1),
+))
+
 // 32-bit
 const show32bit = computed(() => {
-  return selCount.value >= 2 && allSameType.value && !isBoolType.value
+  return selCount.value >= 2 && contiguousSelection.value && !isBoolType.value
 })
 
 const reg32Hi = computed(() => show32bit.value ? sortedRegs.value[0].Value & 0xFFFF : 0)
@@ -81,7 +86,7 @@ const { longABCD, longCDAB, longBADC, longDCBA, floatABCD, floatCDAB, floatBADC,
 
 // 64-bit
 const show64bit = computed(() => {
-  return selCount.value >= 4 && allSameType.value && !isBoolType.value
+  return selCount.value >= 4 && contiguousSelection.value && !isBoolType.value
 })
 
 const reg64Values = computed(() => {
@@ -107,9 +112,11 @@ function cancelEdit() {
   editReady.value = false
 }
 
-watch(selectedRegister, () => {
-  cancelEdit()
-})
+watch(
+  () => selectedRegister.value.map(r => `${r.RegisterType}:${r.Address}`).join(','),
+  () => { cancelEdit() },
+  { flush: 'sync' },
+)
 
 function reverseParseField(field: string, input: string): { Address: number; RegisterType: string; Value: number }[] | null {
   const regs = sortedRegs.value
@@ -307,42 +314,42 @@ async function handleEditKeydown(e: KeyboardEvent) {
         <div v-if="show32bit" class="value-section">
           <div class="section-title">32-bit ({{ sortedRegs.slice(0, 2).map(r => fmtAddress(r.Address)).join(' + ') }})</div>
           <div class="value-row">
-            <span class="value-label">Long AB CD</span>
+            <span class="value-label">Long ABCD</span>
             <input v-if="editingField === 'longABCD'" v-focus v-model="editValue" class="panel-edit-input" @blur="onBlur" @keydown="handleEditKeydown" />
             <span v-else class="value-data mono editable" @click="startEdit('longABCD', longABCD)">{{ longABCD }}</span>
           </div>
           <div class="value-row">
-            <span class="value-label">Long CD AB</span>
+            <span class="value-label">Long CDAB</span>
             <input v-if="editingField === 'longCDAB'" v-focus v-model="editValue" class="panel-edit-input" @blur="onBlur" @keydown="handleEditKeydown" />
             <span v-else class="value-data mono editable" @click="startEdit('longCDAB', longCDAB)">{{ longCDAB }}</span>
           </div>
           <div class="value-row">
-            <span class="value-label">Float AB CD</span>
+            <span class="value-label">Float ABCD</span>
             <input v-if="editingField === 'floatABCD'" v-focus v-model="editValue" class="panel-edit-input" @blur="onBlur" @keydown="handleEditKeydown" />
             <span v-else class="value-data mono editable" @click="startEdit('floatABCD', floatABCD)">{{ floatABCD }}</span>
           </div>
           <div class="value-row">
-            <span class="value-label">Float CD AB</span>
+            <span class="value-label">Float CDAB</span>
             <input v-if="editingField === 'floatCDAB'" v-focus v-model="editValue" class="panel-edit-input" @blur="onBlur" @keydown="handleEditKeydown" />
             <span v-else class="value-data mono editable" @click="startEdit('floatCDAB', floatCDAB)">{{ floatCDAB }}</span>
           </div>
           <div class="value-row">
-            <span class="value-label">Long BA DC</span>
+            <span class="value-label">Long BADC</span>
             <input v-if="editingField === 'longBADC'" v-focus v-model="editValue" class="panel-edit-input" @blur="onBlur" @keydown="handleEditKeydown" />
             <span v-else class="value-data mono editable" @click="startEdit('longBADC', longBADC)">{{ longBADC }}</span>
           </div>
           <div class="value-row">
-            <span class="value-label">Long DC BA</span>
+            <span class="value-label">Long DCBA</span>
             <input v-if="editingField === 'longDCBA'" v-focus v-model="editValue" class="panel-edit-input" @blur="onBlur" @keydown="handleEditKeydown" />
             <span v-else class="value-data mono editable" @click="startEdit('longDCBA', longDCBA)">{{ longDCBA }}</span>
           </div>
           <div class="value-row">
-            <span class="value-label">Float BA DC</span>
+            <span class="value-label">Float BADC</span>
             <input v-if="editingField === 'floatBADC'" v-focus v-model="editValue" class="panel-edit-input" @blur="onBlur" @keydown="handleEditKeydown" />
             <span v-else class="value-data mono editable" @click="startEdit('floatBADC', floatBADC)">{{ floatBADC }}</span>
           </div>
           <div class="value-row">
-            <span class="value-label">Float DC BA</span>
+            <span class="value-label">Float DCBA</span>
             <input v-if="editingField === 'floatDCBA'" v-focus v-model="editValue" class="panel-edit-input" @blur="onBlur" @keydown="handleEditKeydown" />
             <span v-else class="value-data mono editable" @click="startEdit('floatDCBA', floatDCBA)">{{ floatDCBA }}</span>
           </div>
@@ -351,22 +358,22 @@ async function handleEditKeydown(e: KeyboardEvent) {
         <div v-if="show64bit" class="value-section">
           <div class="section-title">64-bit ({{ sortedRegs.slice(0, 4).map(r => fmtAddress(r.Address)).join(' + ') }})</div>
           <div class="value-row">
-            <span class="value-label">Double AB CD EF GH</span>
+            <span class="value-label">Double ABCDEFGH</span>
             <input v-if="editingField === 'double'" v-focus v-model="editValue" class="panel-edit-input" @blur="onBlur" @keydown="handleEditKeydown" />
             <span v-else class="value-data mono editable" @click="startEdit('double', doubleValue)">{{ doubleValue }}</span>
           </div>
           <div class="value-row">
-            <span class="value-label">Double GH EF CD AB</span>
+            <span class="value-label">Double GHEFCDAB</span>
             <input v-if="editingField === 'doubleReversed'" v-focus v-model="editValue" class="panel-edit-input" @blur="onBlur" @keydown="handleEditKeydown" />
             <span v-else class="value-data mono editable" @click="startEdit('doubleReversed', doubleReversed)">{{ doubleReversed }}</span>
           </div>
           <div class="value-row">
-            <span class="value-label">Double BA DC FE HG</span>
+            <span class="value-label">Double BADCFEHG</span>
             <input v-if="editingField === 'doubleByteSwap'" v-focus v-model="editValue" class="panel-edit-input" @blur="onBlur" @keydown="handleEditKeydown" />
             <span v-else class="value-data mono editable" @click="startEdit('doubleByteSwap', doubleByteSwap)">{{ doubleByteSwap }}</span>
           </div>
           <div class="value-row">
-            <span class="value-label">Double HG FE DC BA</span>
+            <span class="value-label">Double HGFEDCBA</span>
             <input v-if="editingField === 'doubleLittleEndian'" v-focus v-model="editValue" class="panel-edit-input" @blur="onBlur" @keydown="handleEditKeydown" />
             <span v-else class="value-data mono editable" @click="startEdit('doubleLittleEndian', doubleLittleEndian)">{{ doubleLittleEndian }}</span>
           </div>

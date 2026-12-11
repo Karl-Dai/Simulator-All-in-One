@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { vModal } from 'shared-frontend'
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import * as App from '../../wailsjs/go/main/App'
 import { useI18n, showAlert } from 'shared-frontend'
+import {
+  ENDIAN_OPTIONS, isBitArea, is32BitType, pointWidth, nextAvailableAddress,
+} from '../composables/useRegisterFormat'
 
 const { t } = useI18n()
 
@@ -20,6 +23,7 @@ interface Props {
   existingRegisters: Register[]
   connectionId: string
   slaveId: number
+  defaultRegisterType?: string | null
 }
 
 const props = defineProps<Props>()
@@ -29,21 +33,67 @@ const emit = defineEmits<{
 }>()
 
 const startAddress = ref<number>(0)
-const endAddress = ref<number>(100)
+const endAddress = ref<number>(19)
 const formType = ref('holding_register')
 const formDataType = ref('uint16')
 const formEndian = ref('big')
 const namePrefix = ref('')
 const isSaving = ref(false)
+const userEditedRange = ref(false)
 
-const wordWidth = computed(() => {
-  const isWordArea = formType.value === 'holding_register' || formType.value === 'input_register'
-  return isWordArea && ['uint32', 'int32', 'float32'].includes(formDataType.value) ? 2 : 1
+const isBit = computed(() => isBitArea(formType.value))
+const needsByteOrder = computed(() => !isBit.value && is32BitType(formDataType.value))
+const wordWidth = computed(() => pointWidth(formType.value, formDataType.value))
+
+function applyDefaultRange(area: string, dt: string) {
+  const w = pointWidth(area, dt)
+  const next = nextAvailableAddress(props.existingRegisters, area, dt) ?? 0
+  startAddress.value = next
+  // Default to 10 points (10 addresses for 1-word/bit, 20 addresses for 32-bit).
+  endAddress.value = Math.min(65535, next + 10 * w - 1)
+}
+
+watch(
+  () => [props.show, props.defaultRegisterType] as const,
+  ([visible]) => {
+    if (!visible) return
+    userEditedRange.value = false
+    const area = props.defaultRegisterType || 'holding_register'
+    const dt = isBitArea(area) ? 'bool' : 'uint16'
+    formType.value = area
+    formDataType.value = dt
+    formEndian.value = 'big'
+    namePrefix.value = ''
+    applyDefaultRange(area, dt)
+  },
+  { immediate: true }
+)
+
+watch(formType, (area) => {
+  if (isBitArea(area)) {
+    formDataType.value = 'bool'
+  } else if (formDataType.value === 'bool') {
+    formDataType.value = 'uint16'
+  }
+  if (!userEditedRange.value) applyDefaultRange(area, formDataType.value)
+})
+
+watch(formDataType, (dt) => {
+  if (!userEditedRange.value) {
+    applyDefaultRange(formType.value, dt)
+  } else if (pointWidth(formType.value, dt) === 2
+    && Number.isInteger(startAddress.value) && Number.isInteger(endAddress.value)
+    && endAddress.value >= startAddress.value
+    && (endAddress.value - startAddress.value + 1) % 2 !== 0
+    && endAddress.value < 65535) {
+    endAddress.value += 1
+  }
 })
 
 const candidateAddresses = computed(() => {
-  const s = startAddress.value ?? 0
-  const e = endAddress.value ?? 0
+  const s = startAddress.value
+  const e = endAddress.value
+  if (!Number.isInteger(s) || !Number.isInteger(e) || s < 0 || e > 65535 || s > e) return []
   const result: number[] = []
   for (let address = s; address <= e; address += wordWidth.value) {
     if (address + wordWidth.value - 1 > e || address + wordWidth.value - 1 > 65535) break
@@ -52,15 +102,19 @@ const candidateAddresses = computed(() => {
   return result
 })
 
+const hasTrailingOddAddress = computed(() => {
+  const s = startAddress.value
+  const e = endAddress.value
+  return wordWidth.value === 2 && Number.isInteger(s) && Number.isInteger(e) && s >= 0 && e >= s && (e - s + 1) % 2 !== 0
+})
+
 const count = computed(() => candidateAddresses.value.length)
 
 function overlapsExisting(address: number): boolean {
   const candidateEnd = address + wordWidth.value - 1
   return props.existingRegisters.some((register) => {
     if (register.RegisterType !== formType.value) return false
-    const isWide = (register.RegisterType === 'holding_register' || register.RegisterType === 'input_register')
-      && ['uint32', 'int32', 'float32'].includes(register.DataType)
-    const existingEnd = register.Address + (isWide ? 1 : 0)
+    const existingEnd = register.Address + pointWidth(register.RegisterType, register.DataType) - 1
     return address <= existingEnd && register.Address <= candidateEnd
   })
 }
@@ -70,23 +124,26 @@ const existingCount = computed(() => {
 })
 
 const newCount = computed(() => count.value - existingCount.value)
+const newAddressCount = computed(() => newCount.value * wordWidth.value)
 
 const isValid = computed(() => {
-  return count.value > 0 && count.value <= 50000
+  return newCount.value > 0 && count.value <= 50000
 })
 
 async function handleConfirm() {
-  if (!isValid.value) return
+  if (!isValid.value || isSaving.value) return
   isSaving.value = true
 
+  const effectiveDataType = isBit.value ? 'bool' : formDataType.value
+  const effectiveEndian = needsByteOrder.value ? formEndian.value : 'big'
   const registers = []
   for (const addr of candidateAddresses.value) {
     if (overlapsExisting(addr)) continue
     registers.push({
       Address: addr,
       RegisterType: formType.value,
-      DataType: formDataType.value,
-      Endian: formEndian.value,
+      DataType: effectiveDataType,
+      Endian: effectiveEndian,
       Name: namePrefix.value ? `${namePrefix.value}_${addr}` : '',
       Comment: '',
     })
@@ -94,11 +151,11 @@ async function handleConfirm() {
 
   try {
     await App.ImportRegisters({
-      Mode: "append",
-        ConnectionID: props.connectionId,
-        SlaveID: props.slaveId,
-        Points: registers,
-      })
+      Mode: 'append',
+      ConnectionID: props.connectionId,
+      SlaveID: props.slaveId,
+      Points: registers,
+    })
     emit('saved')
     emit('close')
   } catch (err) {
@@ -109,7 +166,7 @@ async function handleConfirm() {
 }
 
 function handleBackdropClick(e: MouseEvent) {
-  if ((e.target as HTMLElement).classList.contains('modal-backdrop')) {
+  if ((e.target as HTMLElement).classList.contains('modal-backdrop') && !isSaving.value) {
     emit('close')
   }
 }
@@ -117,28 +174,28 @@ function handleBackdropClick(e: MouseEvent) {
 
 <template>
   <Teleport to="body">
-    <div v-if="show" v-modal="() => emit('close')" class="modal-backdrop sl-scrim" @click="handleBackdropClick">
+    <div v-if="show" v-modal="() => { if (!isSaving) emit('close') }" class="modal-backdrop sl-scrim" @click="handleBackdropClick">
       <div class="modal sl-glass-strong">
         <div class="modal-header">
           <span class="modal-title">{{ t('batchAdd.title') }}</span>
-          <button class="btn-close" @click="$emit('close')">×</button>
+          <button class="btn-close" :disabled="isSaving" @click="$emit('close')">×</button>
         </div>
 
         <div class="modal-body">
           <div class="form-row">
             <div class="form-group half">
               <label class="form-label">{{ t('table.startAddress') }}</label>
-              <input v-model.number="startAddress" type="number" class="form-input" min="0" max="65535" />
+              <input v-model.number="startAddress" type="number" class="form-input" min="0" max="65535" step="1" :disabled="isSaving" @input="userEditedRange = true" />
             </div>
             <div class="form-group half">
               <label class="form-label">{{ t('table.endAddress') }}</label>
-              <input v-model.number="endAddress" type="number" class="form-input" min="0" max="65535" />
+              <input v-model.number="endAddress" type="number" class="form-input" min="0" max="65535" step="1" :disabled="isSaving" @input="userEditedRange = true" />
             </div>
           </div>
 
           <div class="form-group">
             <label class="form-label">{{ t('table.type') }}</label>
-            <select v-model="formType" class="form-select">
+            <select v-model="formType" class="form-select" :disabled="isSaving">
               <option value="coil">{{ t('table.coil') }} (Coil)</option>
               <option value="discrete_input">{{ t('table.discreteInput') }} (Discrete Input)</option>
               <option value="input_register">{{ t('table.inputRegister') }} (Input Register)</option>
@@ -146,40 +203,43 @@ function handleBackdropClick(e: MouseEvent) {
             </select>
           </div>
 
-          <div class="form-group">
-            <label class="form-label">{{ t('dialog.dataType') }}</label>
-            <select v-model="formDataType" class="form-select">
-              <option value="bool">Bool</option>
-              <option value="uint16">UInt16</option>
-              <option value="int16">Int16</option>
-              <option value="uint32">UInt32</option>
-              <option value="int32">Int32</option>
-              <option value="float32">Float32</option>
-            </select>
-          </div>
+          <div class="form-row">
+            <div class="form-group half">
+              <label class="form-label">{{ t('dialog.dataType') }}</label>
+              <select v-model="formDataType" class="form-select" :disabled="isBit || isSaving">
+                <option v-if="isBit" value="bool">Bool</option>
+                <template v-else>
+                  <option value="uint16">UInt16</option>
+                  <option value="int16">Int16</option>
+                  <option value="uint32">UInt32</option>
+                  <option value="int32">Int32</option>
+                  <option value="float32">Float32</option>
+                </template>
+              </select>
+            </div>
 
-          <div class="form-group">
-            <label class="form-label">{{ t('dialog.byteOrder') }}</label>
-            <select v-model="formEndian" class="form-select">
-              <option value="big">{{ t('dialog.byteOrderBig') }}</option>
-              <option value="little">{{ t('dialog.byteOrderLittle') }}</option>
-              <option value="mid_big">{{ t('dialog.byteOrderMidBig') }}</option>
-              <option value="mid_little">{{ t('dialog.byteOrderMidLittle') }}</option>
-            </select>
+            <div v-if="needsByteOrder" class="form-group half">
+              <label class="form-label">{{ t('dialog.byteOrder') }}</label>
+              <select v-model="formEndian" class="form-select" :disabled="isSaving">
+                <option v-for="opt in ENDIAN_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+              </select>
+            </div>
           </div>
 
           <div class="form-group">
             <label class="form-label">{{ t('batchAdd.namePrefix') }}</label>
-            <input v-model="namePrefix" type="text" class="form-input" :placeholder="t('batchAdd.namePrefixPlaceholder')" />
+            <input v-model="namePrefix" type="text" class="form-input" :placeholder="t('batchAdd.namePrefixPlaceholder')" :disabled="isSaving" />
           </div>
 
           <div class="count-info">
             <span v-if="count > 50000" class="count-warn">{{ t('errors.rangeTooLarge') }}</span>
+            <span v-else-if="newCount === 0" class="count-warn">{{ t('batchAdd.noneToAdd') }}</span>
             <template v-else>
               <span>{{ t('batchAdd.totalCount', { count }) }}</span>
               <span v-if="existingCount > 0" class="count-skip">{{ t('batchAdd.skipCount', { count: existingCount }) }}</span>
-              <span>{{ t('batchAdd.willAdd', { count: newCount }) }}</span>
+              <span>{{ t('batchAdd.willAdd', { count: newCount, addresses: newAddressCount }) }}</span>
             </template>
+            <div v-if="hasTrailingOddAddress" class="count-skip">{{ t('batchAdd.oddRangeWarning') }}</div>
           </div>
         </div>
 

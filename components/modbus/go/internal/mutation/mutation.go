@@ -85,11 +85,19 @@ func quantize(value float64, dataType register.DataType) float64 {
 }
 
 // ComputeNextValue computes the next engineering value and triangle-wave
-// direction, mirroring Rust's compute_next_value.
+// direction, mirroring Rust's compute_next_value. Bounds are clamped into the
+// target data type's representable range so unsigned/narrow types never stall
+// at a type boundary waiting for an unreachable bound.
 func ComputeNextValue(current float64, dataType register.DataType, cfg Config, direction Direction) (float64, Direction) {
-	lo := math.Min(cfg.Min, cfg.Max)
-	hi := math.Max(cfg.Min, cfg.Max)
+	lo := quantize(math.Min(cfg.Min, cfg.Max), dataType)
+	hi := quantize(math.Max(cfg.Min, cfg.Max), dataType)
+	if lo > hi {
+		lo, hi = hi, lo
+	}
 	step := math.Abs(cfg.Step)
+	if step > 0 && dataType != register.TypeFloat && dataType != register.TypeBool && step < 1 {
+		step = 1
+	}
 
 	var next float64
 	var nextDirection Direction

@@ -67,3 +67,24 @@ it('discards a late readback after switching scan groups', async () => {
   await flushPromises()
   expect(wrapper.get('.bool-value').text()).toBe('OFF')
 })
+
+it('selects the original register pair when filtering a mixed-type named point table', async () => {
+  const regs = [65535, 32, 38595, 32768].map((RawValue, Address) =>
+    ({ Address, RawValue, DisplayValue: String(RawValue), IsBool: false }))
+  getData.mockResolvedValue({ Values: regs, Timestamp: 'now' })
+  wrapper = mount(DataTable, { global: { provide: {
+    selectedConnectionId: ref('conn'), addrMode: ref('dec'),
+    selectedScanGroup: ref({ ID: 'g', Name: 'AVC', Function: 'read_input_registers', StartAddress: 0,
+      Points: [{ Address: 1, Name: 'AVCStatus', DataType: 'float32', Endian: 'mid_little' },
+               { Address: 3, Name: 'delta', DataType: 'int16', Endian: 'big' }] }),
+  } } })
+  await flushPromises()
+  expect(wrapper.findAll('.virtual-row')).toHaveLength(3)
+  expect(wrapper.findAll('.virtual-row')[2].get('.col-display').text()).toBe('-32768')
+  await wrapper.get('.search-input').setValue('avc')
+  const row = wrapper.get('.virtual-row')
+  expect(row.get('.col-addr').text()).toBe('1–2')
+  expect(Number(row.get('.col-display').text())).toBe(-300.25)
+  await row.trigger('click')
+  expect(wrapper.emitted('register-select')?.at(-1)).toEqual([regs.slice(1, 3)])
+})

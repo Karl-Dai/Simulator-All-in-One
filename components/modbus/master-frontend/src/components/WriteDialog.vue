@@ -136,10 +136,10 @@ async function submit() {
           <label class="form-label">
             {{ t('table.function') }}
             <select v-model="form.Function" class="form-input">
-              <option value="write_single_coil">FC05 - Write Single Coil</option>
-              <option value="write_single_register">FC06 - Write Single Register</option>
-              <option value="write_multiple_coils">FC15 - Write Multiple Coils</option>
-              <option value="write_multiple_registers">FC16 - Write Multiple Registers</option>
+              <option value="write_single_coil">FC05 - {{ t('dialog.writeSingleCoil') }}</option>
+              <option value="write_single_register">FC06 - {{ t('dialog.writeSingleRegister') }}</option>
+              <option value="write_multiple_coils">FC15 - {{ t('dialog.writeMultipleCoils') }}</option>
+              <option value="write_multiple_registers">FC16 - {{ t('dialog.writeMultipleRegisters') }}</option>
             </select>
           </label>
           <label v-if="isMultiRegFC" class="form-label">

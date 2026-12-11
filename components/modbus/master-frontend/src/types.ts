@@ -1,4 +1,4 @@
-import type { masterstate } from '../wailsjs/go/models'
+import type { masterstate, project } from '../wailsjs/go/models'
 export type MasterConnectionInfo = masterstate.ConnectionInfo
 export type ScanGroupInfo = masterstate.ScanGroup
 export type RegisterValueDto = masterstate.RegisterValue
@@ -9,3 +9,4 @@ export interface PollErrorPayload { ConnectionID: string; ScanGroupID: string; E
 export interface SlaveIdScanEvent { ConnectionID: string; TaskID: string; CurrentID: number; Completed: number; Error?: string; Total: number; FoundIDs: number[]; Done: boolean; Cancelled: boolean }
 export interface FoundRegisterDto { Address: number; Value: number }
 export interface RegisterScanEvent { ConnectionID: string; TaskID: string; CurrentAddress: number; Completed: number; Total: number; Error?: string; EndAddress: number; FoundCount: number; FoundRegisters: FoundRegisterDto[]; Done: boolean; Cancelled: boolean }
+export type ScanPoint = project.ScanPoint

@@ -60,6 +60,11 @@ export function decodeRegisterCsv(input: string): RegisterDef[] {
     if (!fields.Address.trim() || !Number.isInteger(address) || address < 0 || address + width > 65536) throw new Error(`CSV row ${index + 2}: invalid address`)
     if (!['coil', 'discrete_input', 'input_register', 'holding_register'].includes(fields.RegisterType)) throw new Error(`CSV row ${index + 2}: invalid RegisterType`)
     if (!['bool', 'uint16', 'int16', 'uint32', 'int32', 'float32'].includes(fields.DataType)) throw new Error(`CSV row ${index + 2}: invalid DataType`)
+    const endianAliases: Record<string, string> = {
+      ABCD: 'big', CDAB: 'little', BADC: 'mid_big', DCBA: 'mid_little',
+    }
+    const rawEndian = fields.Endian.trim()
+    fields.Endian = endianAliases[rawEndian.toUpperCase()] ?? rawEndian
     if (!['big', 'little', 'mid_big', 'mid_little'].includes(fields.Endian)) throw new Error(`CSV row ${index + 2}: invalid Endian`)
     for (let offset = 0; offset < width; offset++) {
       const key = `${fields.RegisterType}:${address + offset}`

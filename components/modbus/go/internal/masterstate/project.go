@@ -36,7 +36,7 @@ func (m *Manager) Project() (*project.Project, error) {
 			if g.SlaveID != nil {
 				sid = *g.SlaveID
 			}
-			pg = append(pg, &project.ScanGroup{UseDefaultSlaveID: g.SlaveID == nil, ID: g.ID, Name: g.Name, SlaveID: sid, FunctionCode: f.FCByte(), StartAddress: g.StartAddress, Count: g.Quantity, IntervalMS: g.IntervalMS, Enabled: g.Enabled})
+			pg = append(pg, &project.ScanGroup{Points: g.Points, UseDefaultSlaveID: g.SlaveID == nil, ID: g.ID, Name: g.Name, SlaveID: sid, FunctionCode: f.FCByte(), StartAddress: g.StartAddress, Count: g.Quantity, IntervalMS: g.IntervalMS, Enabled: g.Enabled})
 		}
 		p.Connections = append(p.Connections, s.project(c.id, pg))
 	}
@@ -100,7 +100,7 @@ func (m *Manager) ApplyProject(p *project.Project) (int, error) {
 				}
 			}
 			sid := pg.SlaveID
-			g := ScanGroup{ID: gid, Name: pg.Name, Function: fn, StartAddress: pg.StartAddress, Quantity: pg.Count, IntervalMS: pg.IntervalMS, Enabled: pg.Enabled, SlaveID: &sid}
+			g := ScanGroup{Points: append([]project.ScanPoint(nil), pg.Points...), ID: gid, Name: pg.Name, Function: fn, StartAddress: pg.StartAddress, Quantity: pg.Count, IntervalMS: pg.IntervalMS, Enabled: pg.Enabled, SlaveID: &sid}
 			if pg.UseDefaultSlaveID {
 				g.SlaveID = nil
 			}

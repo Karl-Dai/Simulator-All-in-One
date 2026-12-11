@@ -3,7 +3,15 @@ import { vModal } from 'shared-frontend'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import * as App from '../../wailsjs/go/main/App'
 import { useI18n, showAlert, useFcLabel } from 'shared-frontend'
-import { normalizeMutationMode } from '../composables/useRegisterFormat'
+import {
+  normalizeMutationMode,
+  isBitArea,
+  pointTypeSummary,
+  sharedNumericBounds,
+  defaultMutationFor,
+  validateMutationParams,
+  formatBoundNumber,
+} from '../composables/useRegisterFormat'
 import type { MutationMode, PointMutationInfo, RegisterDef } from '../composables/useRegisterFormat'
 
 const { t } = useI18n()
@@ -16,6 +24,7 @@ const props = defineProps<{
   selectedRegs: RegisterDef[]
   activeRows: PointMutationInfo[]
   currentValueFor: (reg: { RegisterType: string; Address: number }) => string
+  pointSummaryFor?: (reg: { RegisterType: string; Address: number }) => string
 }>()
 
 const emit = defineEmits<{
@@ -24,7 +33,7 @@ const emit = defineEmits<{
 }>()
 
 const period = ref(1000)
-const mode = ref<MutationMode>('flip')
+const mode = ref<MutationMode>('increment')
 const step = ref(1)
 const min = ref(0)
 const max = ref(100)
@@ -35,11 +44,11 @@ function pointKey(reg: { RegisterType: string; Address: number }) {
 }
 
 function pointSupportsStep(reg: RegisterDef) {
-  return reg.RegisterType !== 'coil' && reg.RegisterType !== 'discrete_input'
+  return !isBitArea(reg.RegisterType)
 }
 
 const selectedSignature = computed(() =>
-  props.selectedRegs.map((reg) => pointKey(reg)).join('|'),
+  props.selectedRegs.map((reg) => `${pointKey(reg)}:${reg.DataType}:${reg.Endian}`).join('|'),
 )
 const activeByKey = computed(() =>
   new Map(props.activeRows.map((row) => [pointKey(row), row])),
@@ -61,21 +70,36 @@ const selectedConfigSignatures = computed(() =>
 const mixedSelectedConfig = computed(
   () => new Set(selectedConfigSignatures.value).size > 1,
 )
-
-function applyDefaults(reg: RegisterDef) {
-  const value = 0
-  mode.value = 'flip'
-  period.value = 1000
-  if (reg.DataType === 'float32') {
-    step.value = 0.5
-    min.value = -1
-    max.value = 1
-  } else {
-    step.value = 1
-    min.value = Math.round((value - 100) * 1e3) / 1e3
-    max.value = Math.round((value + 100) * 1e3) / 1e3
+const numericBounds = computed(() => sharedNumericBounds(props.selectedRegs))
+const stepAttr = computed(() => (numericBounds.value && !numericBounds.value.integer ? 'any' : '1'))
+const typeRangeHint = computed(() => {
+  const b = numericBounds.value
+  if (!b) return ''
+  if (b.types.length > 1) {
+    return t('mutation.mixedTypeHint', {
+      min: formatBoundNumber(b.min),
+      max: formatBoundNumber(b.max),
+    })
   }
-}
+  const firstNumeric = props.selectedRegs.find(r => pointSupportsStep(r))
+  return t('mutation.typeRangeHint', {
+    type: firstNumeric ? pointTypeSummary(firstNumeric) : b.types[0],
+    min: formatBoundNumber(b.min),
+    max: formatBoundNumber(b.max),
+  })
+})
+const validationError = computed(() => {
+  if (props.selectedRegs.length === 0) return ''
+  const err = validateMutationParams(
+    props.selectedRegs,
+    selectionSupportsStep.value ? mode.value : 'flip',
+    period.value,
+    min.value,
+    max.value,
+    step.value,
+  )
+  return err ? t(err.key, err.params) : ''
+})
 
 function loadSelectionConfig() {
   const first = props.selectedRegs[0]
@@ -83,14 +107,18 @@ function loadSelectionConfig() {
   const active = activeByKey.value.get(pointKey(first))
   if (active && !mixedSelectedConfig.value) {
     period.value = active.PeriodMS
-    mode.value = normalizeMutationMode(active.Mode)
+    mode.value = selectionSupportsStep.value ? normalizeMutationMode(active.Mode) : 'flip'
     step.value = active.Step
     min.value = active.Min
     max.value = active.Max
     return
   }
-  applyDefaults(first)
-  if (!selectionSupportsStep.value) mode.value = 'flip'
+  const defaults = defaultMutationFor(props.selectedRegs)
+  mode.value = defaults.mode
+  period.value = defaults.periodMs
+  step.value = defaults.step
+  min.value = defaults.min
+  max.value = defaults.max
 }
 
 watch(
@@ -125,24 +153,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
 
 async function applyToSelection() {
   if (actionPending.value || props.selectedRegs.length === 0) return
-  if (!Number.isFinite(period.value) || period.value < 100 || period.value > 60000) {
-    await showAlert(t('mutation.invalidPeriod'))
-    return
-  }
-  if (
-    selectionSupportsStep.value
-    && (mode.value === 'increment' || mode.value === 'decrement')
-    && (!Number.isFinite(step.value) || step.value === 0)
-  ) {
-    await showAlert(t('mutation.invalidStep'))
-    return
-  }
-  if (
-    selectionSupportsStep.value
-    && mode.value !== 'flip'
-    && (!Number.isFinite(min.value) || !Number.isFinite(max.value) || min.value > max.value)
-  ) {
-    await showAlert(t('mutation.invalidRange'))
+  if (validationError.value) {
+    await showAlert(validationError.value)
     return
   }
 
@@ -164,12 +176,12 @@ async function applyToSelection() {
   try {
     for (const target of targets) {
       await App.SetPointMutation({
-          ConnectionID: connectionId,
-          SlaveID: slaveId,
-          RegisterType: target.RegisterType,
-          Address: target.Address,
-          Config: target.Config,
-        })
+        ConnectionID: connectionId,
+        SlaveID: slaveId,
+        RegisterType: target.RegisterType,
+        Address: target.Address,
+        Config: target.Config,
+      })
     }
     // Applying a point configuration starts its mutation immediately.
     await App.SetMutationRunning(true)
@@ -210,8 +222,11 @@ function modeLabel(value: string) {
   return t('mutation.modeFlip')
 }
 
-function pointTitle(reg: { RegisterType: string; Address: number }) {
-  return `${registerTypeLabel(reg.RegisterType)} @ ${reg.Address}`
+function pointTitle(reg: { RegisterType: string; Address: number; DataType?: string; Endian?: string }) {
+  const base = `${registerTypeLabel(reg.RegisterType)} @ ${reg.Address}`
+  if (reg.DataType) return `${base} (${pointTypeSummary({ RegisterType: reg.RegisterType, DataType: reg.DataType, Endian: reg.Endian })})`
+  const summary = props.pointSummaryFor?.(reg)
+  return summary ? `${base} (${summary})` : base
 }
 </script>
 
@@ -259,6 +274,9 @@ function pointTitle(reg: { RegisterType: string; Address: number }) {
                     {{ t('simulationSettings.chipsMore', { count: selectedRegs.length - 8 }) }}
                   </span>
                 </div>
+                <p v-if="typeRangeHint" class="sim-hint-block">
+                  {{ typeRangeHint }}
+                </p>
                 <p v-if="mixedSelectedConfig" class="sim-warning">
                   {{ t('simulationSettings.mixedValues') }}
                 </p>
@@ -275,42 +293,45 @@ function pointTitle(reg: { RegisterType: string; Address: number }) {
                   <div v-if="selectionSupportsStep" class="sim-mode-field">
                     <span>{{ t('mutation.mode') }}</span>
                     <div class="sim-mode-buttons">
-                      <button :class="{ active: mode === 'flip' }" @click="mode = 'flip'">
-                        {{ t('mutation.modeFlip') }}
-                      </button>
-                      <button :class="{ active: mode === 'increment' }" @click="mode = 'increment'">
+                      <button type="button" :class="{ active: mode === 'increment' }" @click="mode = 'increment'">
                         {{ t('mutation.modeIncrement') }}
                       </button>
-                      <button :class="{ active: mode === 'decrement' }" @click="mode = 'decrement'">
+                      <button type="button" :class="{ active: mode === 'decrement' }" @click="mode = 'decrement'">
                         {{ t('mutation.modeDecrement') }}
                       </button>
-                      <button :class="{ active: mode === 'random' }" @click="mode = 'random'">
+                      <button type="button" :class="{ active: mode === 'flip' }" @click="mode = 'flip'">
+                        {{ t('mutation.modeFlip') }}
+                      </button>
+                      <button type="button" :class="{ active: mode === 'random' }" @click="mode = 'random'">
                         {{ t('mutation.modeRandom') }}
                       </button>
                     </div>
                   </div>
                   <p v-else class="sim-hint">{{ t('simulationSettings.flipOnlyHint') }}</p>
 
-                  <template v-if="selectionSupportsStep && mode !== 'flip'">
-                    <label v-if="mode !== 'random'">
+                  <template v-if="selectionSupportsStep">
+                    <label v-if="mode === 'increment' || mode === 'decrement'">
                       <span>{{ t('mutation.step') }}</span>
-                      <input v-model.number="step" type="number" />
+                      <input v-model.number="step" type="number" :min="stepAttr === 'any' ? '0' : '1'" :step="stepAttr" />
                     </label>
                     <label>
                       <span>{{ t('mutation.min') }}</span>
-                      <input v-model.number="min" type="number" />
+                      <input v-model.number="min" type="number" :step="stepAttr" />
                     </label>
                     <label>
                       <span>{{ t('mutation.max') }}</span>
-                      <input v-model.number="max" type="number" />
+                      <input v-model.number="max" type="number" :step="stepAttr" />
                     </label>
+                    <p v-if="mode === 'flip'" class="sim-hint">{{ t('mutation.flipRangeHint') }}</p>
                   </template>
                 </div>
+
+                <p v-if="validationError" class="sim-error" role="alert">{{ validationError }}</p>
 
                 <div class="sim-actions">
                   <button
                     class="sim-btn sim-btn-primary"
-                    :disabled="actionPending"
+                    :disabled="actionPending || !!validationError"
                     @click="applyToSelection"
                   >{{ t('simulationSettings.apply') }}</button>
                   <button
@@ -360,7 +381,7 @@ function pointTitle(reg: { RegisterType: string; Address: number }) {
                       <dt>{{ t('mutation.step') }}</dt>
                       <dd>{{ row.Step }}</dd>
                     </div>
-                    <div v-if="row.Mode !== 'flip'">
+                    <div v-if="!isBitArea(row.RegisterType)">
                       <dt>{{ t('mutation.min') }} / {{ t('mutation.max') }}</dt>
                       <dd>{{ row.Min }} / {{ row.Max }}</dd>
                     </div>
@@ -483,7 +504,9 @@ function pointTitle(reg: { RegisterType: string; Address: number }) {
 
 .sim-empty,
 .sim-warning,
-.sim-hint {
+.sim-hint,
+.sim-hint-block,
+.sim-error {
   margin: 12px 0 0;
   padding: 9px 10px;
   color: var(--c-subtext0);
@@ -492,6 +515,15 @@ function pointTitle(reg: { RegisterType: string; Address: number }) {
   border-radius: 3px;
   font-size: 11px;
   line-height: 1.45;
+}
+
+.sim-hint-block {
+  border-left-color: var(--c-blue);
+}
+
+.sim-error {
+  color: var(--c-red);
+  border-left-color: var(--c-red);
 }
 
 .sim-warning {

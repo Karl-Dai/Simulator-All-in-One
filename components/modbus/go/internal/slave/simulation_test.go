@@ -369,6 +369,39 @@ func TestSimulatorRunsOnWallClock(t *testing.T) {
 	}
 }
 
+func TestMutationReportsBothWordsFor32BitPoint(t *testing.T) {
+	server, sim := simFixture(t)
+	recorder := &changeRecorder{}
+	server.ChangeCallback = recorder.callback
+	sim.SetMutationEnabled(true)
+	def := register.RegisterDef{
+		Address:      10,
+		RegisterType: register.HoldingRegType,
+		DataType:     register.TypeFloat,
+		Endian:       register.EndianLittle, // CDAB
+	}
+	sim.setPointsAt(1, []Behaviour{{
+		Def:      def,
+		Mutation: mutationCfg(mutation.ModeIncrement, 100, 1.5, 0, 10),
+	}}, simBase)
+
+	sim.Tick(simBase.Add(100 * time.Millisecond))
+	changes := recorder.all()
+	if len(changes) != 2 {
+		t.Fatalf("32-bit mutation reported %d changes (%+v), want 2", len(changes), changes)
+	}
+	if changes[0].Address != 10 || changes[1].Address != 11 {
+		t.Fatalf("unexpected change addresses: %+v", changes)
+	}
+	decoded, err := register.DecodeValue([]uint16{changes[0].Value, changes[1].Value}, register.TypeFloat, register.EndianLittle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decoded != 1.5 {
+		t.Fatalf("decoded mutated float32 (CDAB) = %v, want 1.5", decoded)
+	}
+}
+
 func coilValue(t *testing.T, server *Server, addr uint16) bool {
 	t.Helper()
 	value, _ := deviceCoil(t, server, addr)

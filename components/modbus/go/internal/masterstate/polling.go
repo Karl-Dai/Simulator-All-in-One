@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"github.com/Karl-Dai/ModbusSim/go/internal/master"
+	"github.com/Karl-Dai/ModbusSim/go/internal/project"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -17,7 +19,11 @@ func (c *connection) findGroup(id string) (int, error) {
 	return -1, fmt.Errorf("scan group not found: %s", id)
 }
 func (m *Manager) AddScanGroup(id string, g ScanGroup) (ScanGroup, error) {
-	if _, err := g.engine(); err != nil {
+	eg, err := g.engine()
+	if err != nil {
+		return ScanGroup{}, err
+	}
+	if err := project.ValidateScanPoints(eg.Function.FCByte(), g.StartAddress, g.Quantity, g.Points); err != nil {
 		return ScanGroup{}, err
 	}
 	c, err := m.get(id)
@@ -52,7 +58,8 @@ func (m *Manager) ListScanGroups(id string) ([]ScanGroup, error) {
 	return out, nil
 }
 func (m *Manager) UpdateScanGroup(id string, g ScanGroup) error {
-	if _, err := g.engine(); err != nil {
+	eg, err := g.engine()
+	if err != nil {
 		return err
 	}
 	c, err := m.get(id)
@@ -67,6 +74,12 @@ func (m *Manager) UpdateScanGroup(id string, g ScanGroup) error {
 		c.mu.Unlock()
 		return fmt.Errorf("scan group unavailable")
 	}
+	// Point edits have their own transaction and may be newer than this form.
+	g.Points = c.groups[i].Points
+	if err := project.ValidateScanPoints(eg.Function.FCByte(), g.StartAddress, g.Quantity, g.Points); err != nil {
+		c.mu.Unlock()
+		return err
+	}
 	running := c.polls[g.ID] != nil
 	c.mu.Unlock()
 	c.stopPoll(g.ID)
@@ -79,6 +92,36 @@ func (m *Manager) UpdateScanGroup(id string, g ScanGroup) error {
 	}
 	return nil
 }
+
+// SetScanPoints updates display metadata while polling and its cache stay live.
+func (m *Manager) SetScanPoints(id, groupID string, previous, points []project.ScanPoint) error {
+	c, err := m.get(id)
+	if err != nil {
+		return err
+	}
+	c.op.Lock()
+	defer c.op.Unlock()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	i, err := c.findGroup(groupID)
+	if err != nil || c.dead {
+		return fmt.Errorf("scan group unavailable")
+	}
+	g := &c.groups[i]
+	if !slices.Equal(g.Points, previous) {
+		return fmt.Errorf("point definitions changed; reopen the editor")
+	}
+	fc, err := readFunction(g.Function)
+	if err != nil {
+		return err
+	}
+	if err := project.ValidateScanPoints(fc.FCByte(), g.StartAddress, g.Quantity, points); err != nil {
+		return err
+	}
+	g.Points = slices.Clone(points)
+	return nil
+}
+
 func (m *Manager) RemoveScanGroup(id, groupID string) error {
 	c, err := m.get(id)
 	if err != nil {

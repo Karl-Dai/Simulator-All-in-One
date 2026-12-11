@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"github.com/Karl-Dai/ModbusSim/go/internal/masterstate"
+	"github.com/Karl-Dai/ModbusSim/go/internal/project"
 	"github.com/Karl-Dai/ModbusSim/go/internal/serial"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"sync"
@@ -65,6 +66,9 @@ func (a *App) AddScanGroup(id string, g masterstate.ScanGroup) (masterstate.Scan
 }
 func (a *App) UpdateScanGroup(id string, g masterstate.ScanGroup) error {
 	return a.change([]string{id}, func() error { return a.manager.UpdateScanGroup(id, g) })
+}
+func (a *App) SetScanPoints(id, groupID string, previous, points []project.ScanPoint) error {
+	return a.change([]string{id}, func() error { return a.manager.SetScanPoints(id, groupID, previous, points) })
 }
 func (a *App) RemoveScanGroup(id, groupID string) error {
 	return a.change([]string{id}, func() error { return a.manager.RemoveScanGroup(id, groupID) })

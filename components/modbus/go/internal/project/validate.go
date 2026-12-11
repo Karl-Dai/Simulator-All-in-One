@@ -184,7 +184,28 @@ func (g *ScanGroup) Validate() error {
 	if g.SlaveID < 1 || g.SlaveID > 247 {
 		return fmt.Errorf("slave ID must be between 1 and 247")
 	}
-	return nil
+	return ValidateScanPoints(g.FunctionCode, g.StartAddress, g.Count, g.Points)
+}
+
+// ValidateScanPoints checks interpretation metadata without changing the wire request.
+func ValidateScanPoints(fc uint8, start, count uint16, points []ScanPoint) error {
+	if len(points) == 0 {
+		return nil
+	}
+	areas := map[uint8]register.RegisterType{1: register.Coil, 2: register.DiscreteInput, 3: register.HoldingRegType, 4: register.InputRegister}
+	defs := make([]register.RegisterDef, 0, len(points))
+	for _, p := range points {
+		if (fc == 1 || fc == 2) && p.DataType != register.TypeBool {
+			return fmt.Errorf("bit point %d requires bool", p.Address)
+		}
+		def := register.RegisterDef{Address: p.Address, RegisterType: areas[fc], DataType: p.DataType, Endian: p.Endian}
+		_, end, ok := register.OccupiedRange(def)
+		if !ok || p.Address < start || uint32(end) >= uint32(start)+uint32(count) {
+			return fmt.Errorf("point at %d is outside the scan range", p.Address)
+		}
+		defs = append(defs, def)
+	}
+	return register.ValidateDefinitions(defs)
 }
 
 // validateServerTLS mirrors slave.BuildTLSConfig's precondition: requiring a

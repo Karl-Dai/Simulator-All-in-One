@@ -126,6 +126,10 @@ export function SaveTextExport(arg1, arg2) {
   return window['go']['main']['App']['SaveTextExport'](arg1, arg2);
 }
 
+export function SetScanPoints(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['SetScanPoints'](arg1, arg2, arg3, arg4);
+}
+
 export function StartAllPolling(arg1) {
   return window['go']['main']['App']['StartAllPolling'](arg1);
 }

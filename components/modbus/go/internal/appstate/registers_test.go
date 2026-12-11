@@ -300,6 +300,62 @@ func TestBulkReadsFollowDefinitions(t *testing.T) {
 	}
 }
 
+func TestBulkReadsIncludeCompanionWordFor32BitPoints(t *testing.T) {
+	m := emptyConnection(t, 49)
+	if err := m.AddRegister(AddRegisterRequest{
+		ConnectionID: "slave_1", SlaveID: 49, Address: 10, RegisterType: "holding_register",
+		DataType: "float32", Endian: "little", // CDAB
+	}); err != nil {
+		t.Fatal(err)
+	}
+	words, err := register.EncodeValue(12.5, register.TypeFloat, register.EndianLittle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, w := range words {
+		if err := m.WriteRegister(WriteRegisterRequest{
+			ConnectionID: "slave_1", SlaveID: 49, RegisterType: "holding_register",
+			Address: 10 + uint16(i), Value: w,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bulk, err := m.ReadRegistersBulk("slave_1", 49, "holding_register")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bulk) != 2 || bulk[0].Address != 10 || bulk[1].Address != 11 {
+		t.Fatalf("bulk read for 32-bit point = %+v, want addresses 10 and 11", bulk)
+	}
+	decoded, err := register.DecodeValue([]uint16{bulk[0].Value, bulk[1].Value}, register.TypeFloat, register.EndianLittle)
+	if err != nil || decoded != 12.5 {
+		t.Fatalf("decoded bulk 32-bit value = %v (%v), want 12.5", decoded, err)
+	}
+}
+
+func TestImportAppendPreservesExistingPointConfigs(t *testing.T) {
+	m := emptyConnection(t, 50)
+	mustAddRegister(t, m, 50, 0, "holding_register", "uint16")
+	if err := m.SetPointMutation(SetPointMutationRequest{
+		ConnectionID: "slave_1", SlaveID: 50, RegisterType: "holding_register", Address: 0, Config: mutationEnabled(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.ImportRegisters(ImportRegistersRequest{
+		ConnectionID: "slave_1", SlaveID: 50, Mode: "append",
+		Points: []*project.Point{{Address: 10, RegisterType: register.HoldingRegType, DataType: register.TypeUInt16}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	mutations, err := m.ListPointMutations("slave_1", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mutations) != 1 || mutations[0].Address != 0 {
+		t.Fatalf("append import wiped existing mutation: %+v", mutations)
+	}
+}
+
 func TestImportRegistersIsAtomic(t *testing.T) {
 	m := emptyConnection(t, 44)
 	point := &project.Point{Address: 10, RegisterType: register.HoldingRegType, DataType: register.TypeUInt16}

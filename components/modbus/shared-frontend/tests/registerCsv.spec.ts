@@ -21,5 +21,15 @@ describe('register CSV', () => {
     const legacy = 'register_type,address,data_type,endian,name,comment,mutation,data_source\r\n' + `holding_register,0,uint16,big,,,"${legacyMutation}",`
     expect(decodeRegisterCsv(legacy)[0].Mutation).toEqual(configured.Mutation)
   })
+  it('accepts ABCD/CDAB/BADC/DCBA byte order names in CSV import', () => {
+    const csv = [
+      'RegisterType,Address,DataType,Endian,Name,Comment',
+      'holding_register,0,float32,ABCD,a,',
+      'holding_register,2,float32,CDAB,b,',
+      'holding_register,4,uint32,BADC,c,',
+      'holding_register,6,int32,DCBA,d,',
+    ].join('\n')
+    expect(decodeRegisterCsv(csv).map(r => r.Endian)).toEqual(['big', 'little', 'mid_big', 'mid_little'])
+  })
 
 })

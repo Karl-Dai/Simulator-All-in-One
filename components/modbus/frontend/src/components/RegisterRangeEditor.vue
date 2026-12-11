@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
 import { useI18n } from 'shared-frontend'
-import { REGISTER_AREAS, rangeError, rangeCounts, type RegisterRange } from '../utils/registerRanges'
+import { REGISTER_AREAS, rangeError, rangeCounts, rangeWidth, type RegisterRange } from '../utils/registerRanges'
 
 const ranges = defineModel<RegisterRange[]>({ required: true })
 defineProps<{ disabled?: boolean }>()
@@ -17,6 +17,15 @@ function add(type: string, bit: boolean) {
   const end = Math.max(-1, ...ranges.value.filter(r => r.RegisterType === type).map(r => r.EndAddress))
   const start = Math.min(end + 1, 65535)
   ranges.value = [...ranges.value, { RegisterType: type, StartAddress: start, EndAddress: start, DataType: bit ? 'bool' : 'uint16', Endian: 'big' }]
+}
+function onDataTypeChange(range: RegisterRange) {
+  const width = rangeWidth(range)
+  if (width === 2 && Number.isInteger(range.StartAddress) && Number.isInteger(range.EndAddress)) {
+    const span = range.EndAddress - range.StartAddress + 1
+    if (span > 0 && span % 2 !== 0 && range.EndAddress < 65535) {
+      range.EndAddress += 1
+    }
+  }
 }
 function remove(index: number) {
   ranges.value = ranges.value.filter((_, i) => i !== index)
@@ -38,7 +47,7 @@ function remove(index: number) {
             <input v-model.number="range.EndAddress" type="number" min="0" max="65535" step="1" :aria-invalid="!!rangeError(ranges, index)" :aria-describedby="`${editorId}-${index}-error`" />
           </label>
           <label>{{ t('dialog.dataType') }}
-            <select v-model="range.DataType" :aria-describedby="`${editorId}-${index}-error`">
+            <select v-model="range.DataType" :aria-describedby="`${editorId}-${index}-error`" @change="onDataTypeChange(range)">
               <option v-if="area.bit" value="bool">Bool</option>
               <template v-else>
                 <option value="uint16">UInt16</option><option value="int16">Int16</option>
@@ -47,7 +56,7 @@ function remove(index: number) {
             </select>
           </label>
           <label v-if="!area.bit">{{ t('dialog.byteOrder') }}
-            <select v-model="range.Endian">
+            <select v-model="range.Endian" :disabled="rangeWidth(range) < 2">
               <option value="big">{{ t('dialog.byteOrderBig') }}</option><option value="little">{{ t('dialog.byteOrderLittle') }}</option>
               <option value="mid_big">{{ t('dialog.byteOrderMidBig') }}</option><option value="mid_little">{{ t('dialog.byteOrderMidLittle') }}</option>
             </select>

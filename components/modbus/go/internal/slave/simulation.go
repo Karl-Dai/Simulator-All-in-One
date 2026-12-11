@@ -135,6 +135,9 @@ func (s *Simulator) MovePoint(slaveID uint8, original, replacement register.Regi
 		point.def = replacement
 		if point.mutation != nil {
 			cfg := point.mutation.cfg
+			if replacement.RegisterType == register.Coil || replacement.RegisterType == register.DiscreteInput {
+				cfg.Mode = mutation.ModeFlip
+			}
 			point.mutation = &mutationRuntime{
 				cfg:       cfg,
 				direction: mutation.InitialFor(cfg.Mode),
@@ -233,8 +236,9 @@ func (s *Simulator) Tick(now time.Time) {
 		for _, point := range s.points[slaveID] {
 			if rt := point.mutation; rt != nil && mutating && !now.Before(rt.nextDue) {
 				rt.nextDue = now.Add(mutationPeriod(rt.cfg.PeriodMs))
-				if dir, ok := s.applyMutation(slaveID, point.def, rt); ok {
+				if dir, mutated, ok := s.applyMutation(slaveID, point.def, rt); ok {
 					rt.direction = dir
+					changes = append(changes, mutated...)
 				}
 			}
 			if rt := point.source; rt != nil && rt.state.IsDue(now) {
@@ -259,17 +263,50 @@ func (s *Simulator) Tick(now time.Time) {
 	}
 }
 
-// applyMutation steps one point, returning the new triangle-wave direction. The
-// second result is false when the device vanished, in which case Rust leaves the
-// stored direction untouched.
-func (s *Simulator) applyMutation(slaveID uint8, def register.RegisterDef, rt *mutationRuntime) (mutation.Direction, bool) {
+// applyMutation steps one point, returning the new triangle-wave direction and
+// every raw register word written (two words for 32-bit types). The final result
+// is false when the device vanished, in which case the stored direction is left
+// untouched.
+func (s *Simulator) applyMutation(slaveID uint8, def register.RegisterDef, rt *mutationRuntime) (mutation.Direction, []Change, bool) {
 	s.server.mu.Lock()
 	defer s.server.mu.Unlock()
 	device, ok := s.server.devices[slaveID]
 	if !ok {
-		return rt.direction, false
+		return rt.direction, nil, false
 	}
-	return mutation.ApplyPointMutation(device.RegisterMap, def, rt.cfg, rt.direction), true
+	nextDir := mutation.ApplyPointMutation(device.RegisterMap, def, rt.cfg, rt.direction)
+	start, end, validRange := register.OccupiedRange(def)
+	if !validRange {
+		return nextDir, nil, true
+	}
+	written := make([]Change, 0, int(end)-int(start)+1)
+	for addr := start; ; addr++ {
+		var val uint16
+		switch def.RegisterType {
+		case register.Coil:
+			if device.RegisterMap.Coils[addr] {
+				val = 1
+			}
+		case register.DiscreteInput:
+			if device.RegisterMap.DiscreteInputs[addr] {
+				val = 1
+			}
+		case register.HoldingRegType:
+			val = device.RegisterMap.HoldingRegisters[addr]
+		case register.InputRegister:
+			val = device.RegisterMap.InputRegisters[addr]
+		}
+		written = append(written, Change{
+			SlaveID:      slaveID,
+			RegisterType: def.RegisterType,
+			Address:      addr,
+			Value:        val,
+		})
+		if addr == end {
+			break
+		}
+	}
+	return nextDir, written, true
 }
 
 // applySource writes a generated value and reports whether it landed. A data
