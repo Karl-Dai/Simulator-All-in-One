@@ -1,4 +1,5 @@
 import { registerConfigurationFlusher } from 'simlab-ui/configClose'
+import { createConfigurationNotice } from 'simlab-ui/configurationNotice'
 import { invoke } from 'simlab-ui/configInvoke'
 const suite = import.meta.env.VITE_SIMLAB_SUITE === '1'
 type Document = Record<string, unknown>
@@ -6,18 +7,7 @@ const drafts = new Map<string, Document>()
 const dirty = new Set<string>()
 let pending: Promise<void> | undefined
 let timer: ReturnType<typeof setTimeout> | undefined
-let banner: HTMLDivElement | undefined
-function status(error?: unknown) {
-  if (!suite) return
-  if (!banner) {
-    banner = document.createElement('div')
-    banner.style.cssText = 'position:fixed;bottom:8px;left:8px;z-index:2147483646;padding:8px 12px;border:1px solid currentColor;border-radius:6px;background:var(--surface,#202124);color:var(--text,#fff);font:12px system-ui;max-width:48vw;overflow-wrap:anywhere'
-    document.body.append(banner)
-  }
-  banner.setAttribute('role', error ? 'alert' : 'status')
-  banner.replaceChildren(document.createTextNode(error ? `配置未保存 / Configuration not saved: ${String(error)}` : dirty.size ? '正在保存配置 / Saving configuration…' : '配置已保存 / Configuration saved'))
-  if (error) { const retry = document.createElement('button'); retry.textContent = '重试 / Retry'; retry.onclick = () => { void flushDocuments().catch(() => {}) }; banner.append(retry) }
-}
+const status = suite ? createConfigurationNotice('documents') : undefined
 export async function restoreDocuments(role: 'pmu.master' | 'pmu.sub') {
   if (!suite) return
   for (const key of ['workspace', 'settings', 'presets']) {
@@ -40,13 +30,14 @@ export async function saveDocument(key: string, value: object): Promise<void> {
   if (!suite) return
   drafts.set(key, JSON.parse(JSON.stringify(value)) as Document)
   dirty.add(key)
-  status()
+  status?.('saving', '正在保存配置 / Saving configuration…')
   return flushDocuments()
 }
 export function scheduleDocument(key: string, value: object) {
   if (!suite) return
   drafts.set(key, JSON.parse(JSON.stringify(value)) as Document)
-  dirty.add(key); status()
+  dirty.add(key)
+  status?.('saving', '正在保存配置 / Saving configuration…')
   if (timer) clearTimeout(timer)
   timer = setTimeout(() => { timer = undefined; void flushDocuments().catch(() => {}) }, 300)
 }
@@ -54,15 +45,21 @@ export async function flushDocuments(): Promise<void> {
   if (!suite) return
   if (timer) { clearTimeout(timer); timer = undefined }
   if (pending) { await pending; if (dirty.size) return flushDocuments(); return }
+  if (!dirty.size) return
   pending = (async () => {
     while (dirty.size) {
       const key = dirty.values().next().value as string
       const value = drafts.get(key)!
       try { await invoke('simlab_save_document', { key, value }) }
-      catch (error) { status(error); throw error }
+      catch (error) {
+        status?.('error', `配置未保存 / Configuration not saved: ${String(error)}`, () => {
+          void flushDocuments().catch(() => {})
+        })
+        throw error
+      }
       if (drafts.get(key) === value) dirty.delete(key)
     }
-    status()
+    status?.('saved', '配置已保存 / Configuration saved')
   })()
   try { await pending } finally { pending = undefined }
 }

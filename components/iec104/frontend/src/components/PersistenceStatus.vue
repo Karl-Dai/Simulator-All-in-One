@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 import { invoke } from 'simlab-ui/configInvoke'
-const status = ref<{enabled: boolean; error: string | null}>({enabled:false,error:null})
+const status = ref<{ enabled: boolean; error: string | null } | null>(null)
 let timer: ReturnType<typeof setInterval> | undefined
 async function refresh() {
   try { status.value = await invoke('get_persistence_status') }
@@ -11,8 +11,8 @@ onMounted(() => { void refresh(); timer = setInterval(() => { void refresh() }, 
 onUnmounted(() => clearInterval(timer))
 </script>
 <template>
-  <div class="suite-persistence-status" :class="{failed: status.error}" :role="status.error ? 'alert' : 'status'" aria-live="polite">
-    {{ status.error ? `配置未保存：${status.error}` : status.enabled ? '配置自动保存' : '配置存储尚未就绪' }}
+  <div v-if="status && (!status.enabled || status.error)" class="suite-persistence-status" :class="{failed: status.error}" :role="status.error ? 'alert' : 'status'">
+    {{ status.error ? `配置未保存：${status.error}` : '配置存储尚未就绪' }}
   </div>
 </template>
 <style scoped>

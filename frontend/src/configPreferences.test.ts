@@ -17,21 +17,53 @@ it('restores before clients read and preserves original browser data through cle
  const load = vi.fn().mockResolvedValue(encodePreferences({ theme: 'light' })); const save = vi.fn().mockResolvedValue(undefined); bridge(load, save)
  const handle = await installSuitePreferences('modbus.master')
  expect(load).toHaveBeenCalledWith(encodePreferences({ theme: 'dark' })); expect(localStorage.getItem('theme')).toBe('light')
+ const banner = document.querySelector<HTMLDivElement>('[data-saio-save-status]')!
+ expect(banner.textContent).toContain('Configuration restored')
+ expect(banner.hidden).toBe(false)
+ await vi.advanceTimersByTimeAsync(3_000)
+ expect(banner.hidden).toBe(true)
  localStorage.clear(); await handle.flush(); expect(save).toHaveBeenLastCalledWith({}); expect(original.getItem('theme')).toBe('dark')
+ expect(banner.textContent).toContain('Configuration saved')
+ expect(banner.hidden).toBe(false)
+ await vi.advanceTimersByTimeAsync(3_000)
+ expect(banner.hidden).toBe(true)
 })
 it('serializes saves and follows an in-flight write with the latest snapshot', async () => {
  let finish!: () => void; const first = new Promise<void>(resolve => { finish = resolve })
  const save = vi.fn().mockReturnValueOnce(first).mockResolvedValue(undefined); bridge(vi.fn().mockResolvedValue({}), save)
- const handle = await installSuitePreferences('pmu.master'); localStorage.setItem('size', '1'); const flushing = handle.flush(); localStorage.setItem('size', '2')
+ const handle = await installSuitePreferences('pmu.master')
+ localStorage.setItem('size', '1')
+ const flushing = handle.flush()
+ await Promise.resolve()
+ localStorage.setItem('size', '2')
  expect(save).toHaveBeenCalledOnce(); finish(); await flushing
  expect(save.mock.calls.map(([snapshot]) => decodePreferences(snapshot))).toEqual([{ size: '1' }, { size: '2' }])
  expect(document.querySelector('[data-saio-save-status="saved"]')).not.toBeNull()
 })
-it('retains dirty values after a failure and retries', async () => {
+it('retains dirty values and retries once when removing the focused button triggers focusout', async () => {
  const save = vi.fn().mockRejectedValueOnce(new Error('database busy')).mockResolvedValue(undefined); bridge(vi.fn().mockResolvedValue({}), save)
- const handle = await installSuitePreferences('pmu.sub'); localStorage.setItem('language', 'zh')
- await expect(handle.flush()).rejects.toThrow('database busy'); expect(document.querySelector('[role="alert"]')?.textContent).toContain('Configuration not saved'); expect(localStorage.getItem('language')).toBe('zh')
- await handle.flush(); expect(save).toHaveBeenLastCalledWith(encodePreferences({ language: 'zh' }))
+ const handle = await installSuitePreferences('pmu.sub')
+ await vi.advanceTimersByTimeAsync(2_900)
+ localStorage.setItem('language', 'zh')
+ await expect(handle.flush()).rejects.toThrow('database busy')
+ const banner = document.querySelector<HTMLDivElement>('[role="alert"]')!
+ expect(banner.textContent).toContain('Configuration not saved')
+ expect(localStorage.getItem('language')).toBe('zh')
+ await vi.advanceTimersByTimeAsync(3_000)
+ expect(banner.hidden).toBe(false)
+ const retry = banner.querySelector('button')!
+ retry.focus()
+ // jsdom does not fire focusout on removal like Chromium does.
+ const replace = banner.replaceChildren.bind(banner)
+ vi.spyOn(banner, 'replaceChildren').mockImplementationOnce((...children) => {
+   retry.blur()
+   replace(...children)
+ })
+ retry.click()
+ await vi.advanceTimersByTimeAsync(0)
+ expect(save).toHaveBeenCalledTimes(2)
+ expect(save).toHaveBeenLastCalledWith(encodePreferences({ language: 'zh' }))
+ expect(banner.textContent).toContain('Configuration saved')
 })
 it('blocks startup on restore error and retries before installing defaults', async () => {
  const load = vi.fn().mockRejectedValueOnce(new Error('corrupt')).mockResolvedValue(encodePreferences({ recovered: 'yes' })); const save = vi.fn(); bridge(load, save)

@@ -189,6 +189,49 @@ func TestCrossLanguage(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+func TestBatchedNodeWriteRollsBackAndRetries(t *testing.T) {
+	s := newStore(t, t.TempDir())
+	if _, err := s.Load("workspace", nil); err != nil {
+		t.Fatal(err)
+	}
+	points := make([][]int, 300)
+	for i := range points {
+		points[i] = []int{i}
+	}
+	if err := s.Save("workspace", points); err != nil {
+		t.Fatal(err)
+	}
+	for i := range points {
+		points[i][0]++
+	}
+	if _, err := s.db.Exec("CREATE TRIGGER reject_late_update BEFORE UPDATE ON node WHEN NEW.node_id=260 BEGIN SELECT RAISE(ABORT,'late update'); END"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Save("workspace", points); err == nil || !strings.Contains(err.Error(), "late update") {
+		t.Fatalf("expected late batch failure, got %v", err)
+	}
+	if _, err := s.db.Exec("DROP TRIGGER reject_late_update"); err != nil {
+		t.Fatal(err)
+	}
+	var got [][]int
+	check := func(offset int) {
+		t.Helper()
+		if _, err := s.Load("workspace", &got); err != nil || len(got) != len(points) {
+			t.Fatalf("load %d points: %v", len(got), err)
+		}
+		for i, row := range got {
+			if len(row) != 1 || row[0] != i+offset {
+				t.Fatalf("point %d: %v", i, row)
+			}
+		}
+	}
+	check(0)
+	if err := s.Save("workspace", points); err != nil {
+		t.Fatal(err)
+	}
+	check(1)
+}
+
 func TestActualTreeSize(t *testing.T) {
 	if os.Getenv("SAIO_SIZE_BENCH") == "" {
 		t.Skip("set SAIO_SIZE_BENCH=1")

@@ -2,6 +2,7 @@
 import { ref, computed, inject, onMounted, onUnmounted, watch, type Ref } from 'vue'
 import * as App from '../../wailsjs/go/main/App'
 import { EventsOn } from '../../wailsjs/runtime/runtime'
+import { SUCCESS_NOTICE_MS } from 'simlab-ui/configurationNotice'
 import { useI18n, vModal } from 'shared-frontend'
 import type { ScanGroupInfo, SlaveIdScanEvent, RegisterScanEvent, FoundRegisterDto } from '../types'
 const { t } = useI18n()
@@ -33,6 +34,7 @@ let slaveTaskID: string | null = null, registerTaskID: string | null = null
 let startingSlave = false, startingRegister = false, cancelRequested = false, stopAdding = false
 const pendingSlaves = new Map<string, SlaveIdScanEvent>(), pendingRegisters = new Map<string, RegisterScanEvent>()
 let unlistenSlave: (() => void) | undefined, unlistenReg: (() => void) | undefined
+let addedMessageTimer: ReturnType<typeof setTimeout> | undefined
 function close() { if (!busy.value) emit('close') }
 function report(cause: unknown) { if (!disposed) error.value = String(cause) }
 function finished() { scanning.value = false; cancelling.value = false; activeKind = null }
@@ -67,6 +69,7 @@ onMounted(async () => {
 })
 onUnmounted(() => {
  disposed = true; stopAdding = true; unlistenSlave?.(); unlistenReg?.()
+ clearTimeout(addedMessageTimer)
  if (activeKind) void App.CancelScan(connectionID, activeKind).catch(() => {})
 })
 watch(selectedConnectionId, id => { if (id !== connectionID) emit('close') })
@@ -119,7 +122,8 @@ async function addRegisterGroups() {
  const addresses = [...new Set(regProgress.value.FoundRegisters.map(r => r.Address))].sort((a,b) => a-b)
  const ranges: { start: number; count: number }[] = []
  for (const address of addresses) { const last = ranges.at(-1); if (last && address === last.start + last.count && last.count < 65535) last.count++; else ranges.push({ start: address, count: 1 }) }
- adding.value = true; stopAdding = false; error.value = ''; let count = 0
+ clearTimeout(addedMessageTimer)
+ adding.value = true; stopAdding = false; error.value = ''; addedMessage.value = ''; let count = 0
  try {
   // Each completed batch is durable. Stop before submitting the next batch.
   const batchSize = 512
@@ -132,7 +136,10 @@ async function addRegisterGroups() {
    }))
    count += await App.AddScanGroups(connectionID, groups)
   }
-  if (!disposed) addedMessage.value = t('scanDialog.addedGroups', { count })
+  if (!disposed) {
+   addedMessage.value = t('scanDialog.addedGroups', { count })
+   addedMessageTimer = setTimeout(() => { addedMessage.value = '' }, SUCCESS_NOTICE_MS)
+  }
  } catch (cause) { report(cause) }
  finally { refreshTree(); adding.value = false }
 }

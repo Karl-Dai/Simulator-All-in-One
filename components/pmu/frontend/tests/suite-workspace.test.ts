@@ -40,3 +40,25 @@ it('rejects a failed restore before any defaults can be saved', async () => {
  await expect(storage.restoreDocuments('pmu.sub')).rejects.toThrow('corrupt database')
  expect(invoke.mock.calls.every(([command]) => command === 'simlab_load_document')).toBe(true)
 })
+
+it.each([
+ ['pmu.master', () => import('../src/suiteWorkspace')],
+ ['pmu.sub', () => import('../../frontend-sub/src/suiteWorkspace')],
+] as const)('%s only shows save success after a write and dismisses it', async (role, loadStorage) => {
+ invoke.mockResolvedValue(null)
+ const storage = await loadStorage()
+ await storage.restoreDocuments(role)
+ const getBanner = () => document.querySelector<HTMLDivElement>('[data-saio-document-status]')
+
+ await storage.flushDocuments()
+ expect(getBanner()).toBeNull()
+ await storage.saveDocument('workspace', { enabled: true })
+ expect(getBanner()?.hidden).toBe(false)
+ expect(getBanner()?.textContent).toContain('Configuration saved')
+ await vi.advanceTimersByTimeAsync(3_000)
+ expect(getBanner()?.hidden).toBe(true)
+
+ await storage.flushDocuments()
+ expect(getBanner()?.hidden).toBe(true)
+ expect(invoke.mock.calls.filter(([command]) => command === 'simlab_save_document')).toHaveLength(1)
+})

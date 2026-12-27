@@ -32,8 +32,18 @@ impl SuiteStorage {
         inner.initialized = true;
         match Store::open(root, role) {
             Ok(store) => {
-                inner.store = Some(store);
                 inner.blocked = None;
+                inner.error = None;
+                #[cfg(feature = "simlab-suite")]
+                let mut store = store;
+                #[cfg(feature = "simlab-suite")]
+                if let Err(error) = store.migrate_role_ui(root, validate_preferences) {
+                    // Surface migration failures through the restore banner and block defaults.
+                    let message = format!("旧配置迁移失败 ({role}): {error}");
+                    inner.blocked = Some(message.clone());
+                    inner.error = Some(message);
+                }
+                inner.store = Some(store);
                 Ok(())
             }
             Err(error) => {
@@ -201,6 +211,22 @@ mod tests {
         storage.block("数据库不可读".into());
         assert!(storage.save_preferences(serde_json::json!({})).is_err());
         assert!(storage.load_preferences(serde_json::json!({})).is_err());
+    }
+
+    #[cfg(feature = "simlab-suite")]
+    #[test]
+    fn invalid_legacy_ui_blocks_webview_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let role = "iec101.master";
+        let mut old = Store::open(&dir.path().join(role), role).unwrap();
+        old.load("ui").unwrap();
+        old.save("ui", &serde_json::json!({"invalid": 42})).unwrap();
+        let storage = SuiteStorage::default();
+        storage.initialize(dir.path(), role).unwrap();
+        assert!(storage.load_preferences(serde_json::json!({})).is_err());
+        assert!(storage.save_preferences(serde_json::json!({})).is_err());
+        let mut shared = Store::open(dir.path(), role).unwrap();
+        assert!(shared.load("ui").unwrap().is_none());
     }
 }
 

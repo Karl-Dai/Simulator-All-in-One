@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { useI18n } from '@shared/i18n'
 import SimulationPacingSettings from '../src/components/SimulationPacingSettings.vue'
@@ -14,6 +14,7 @@ describe('simulation upload pacing settings', () => {
     invoke.mockReset()
     invoke.mockResolvedValue(config())
   })
+  afterEach(() => vi.useRealTimers())
 
   it('loads persisted values, saves only pacing, and reloads on reopen', async () => {
     const wrapper = mountSettings()
@@ -22,12 +23,15 @@ describe('simulation upload pacing settings', () => {
     await wrapper.get('.pacing-batch').setValue(150)
     await wrapper.get('.pacing-delay').setValue(0)
     invoke.mockResolvedValueOnce({ batch_size: 150, delay_ms: 0 })
+    vi.useFakeTimers()
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(invoke).toHaveBeenLastCalledWith('set_simulation_pacing', {
       serverId: 's1', pacing: { batch_size: 150, delay_ms: 0 },
     })
     expect(wrapper.get('[role="status"]').text()).toContain('Saved')
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
     await wrapper.setProps({ visible: false })
     invoke.mockResolvedValueOnce(config(150, 0))
     await wrapper.setProps({ visible: true })

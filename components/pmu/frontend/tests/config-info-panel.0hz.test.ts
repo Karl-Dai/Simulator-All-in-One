@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mount, flushPromises, type VueWrapper, type DOMWrapper } from "@vue/test-utils";
 
 // Mock the only two Tauri touchpoints the rate watcher uses. vi.hoisted so the
@@ -9,6 +9,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ ask }));
 
 import ConfigInfoPanel from "../src/components/ConfigInfoPanel.vue";
 import { useSessions } from "../src/composables/useSessions";
+import { flushDocuments, restoreDocuments } from "../src/suiteWorkspace";
 
 // The rate <select> is the only one carrying a value="0" option.
 function rateSelect(wrapper: VueWrapper): DOMWrapper<Element> {
@@ -26,17 +27,22 @@ function setStreaming() {
   selectedIdcode.value = "PMU1";
 }
 
-beforeEach(() => {
-  // 用例间隔离：首个 0Hz 用例会经 persist 写入 pmusim.config.v1，
-  // 后续挂载会继承 rateHz=0。每个用例前清空存储（环境无 localStorage 时跳过）。
+beforeEach(async () => {
+  // Standalone reads localStorage, while the suite restores a separate workspace.
   try { localStorage.clear() } catch { /* storage unavailable */ }
   const { sessions, selectedIdcode } = useSessions();
   sessions.clear();
   selectedIdcode.value = "";
   invoke.mockReset();
+  if (import.meta.env.VITE_SIMLAB_SUITE === "1") {
+    invoke.mockResolvedValue(null);
+    await restoreDocuments("pmu.master");
+    invoke.mockClear();
+  }
   invoke.mockResolvedValue(undefined);
   ask.mockReset();
 });
+afterEach(() => flushDocuments());
 
 describe("ConfigInfoPanel 速率下拉 0 Hz (异常场景)", () => {
   it("streaming 时选 0Hz 并确认 → 下发 CFG-2 PERIOD=0", async () => {

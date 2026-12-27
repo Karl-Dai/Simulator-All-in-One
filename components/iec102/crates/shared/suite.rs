@@ -1,6 +1,6 @@
 //! 套件运行时的数据目录初始化。
 //!
-//! 套件模式下每个角色使用 `SIMLAB_DATA_DIR/<role>`，独立模式沿用应用配置目录。
+//! 套件数据库位于数据根目录，角色专属文件仍保存在各自子目录。
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 
@@ -33,8 +33,8 @@ pub(crate) fn initialize(
     }
     let root = base.join(role);
     std::fs::create_dir_all(&root)?;
-    app.manage(SuiteDataRoot(root.clone()));
-    Ok(root)
+    app.manage(SuiteDataRoot(root));
+    Ok(base)
 }
 
 #[cfg(not(feature = "simlab-suite"))]

@@ -1,4 +1,5 @@
 import { registerConfigurationFlusher, trackConfigurationRequest } from './configClose'
+import { createConfigurationNotice } from './configurationNotice'
 type Values = Record<string, string>
 type WireValue = { kind: 'text'; value: string } | { kind: 'json'; value: unknown }
 type WireValues = Record<string, WireValue>
@@ -44,26 +45,7 @@ export async function installSuitePreferences(role: string): Promise<{ flush(): 
     const key = original.key(i)
     if (key !== null) legacy[key] = original.getItem(key) ?? ''
   }
-  const banner = document.createElement('div')
-  banner.dataset.saioSaveStatus = 'loading'
-  banner.setAttribute('role', 'status')
-  banner.setAttribute('aria-live', 'polite')
-  banner.style.cssText = 'position:fixed;bottom:8px;right:8px;z-index:2147483647;max-width:min(460px,90vw);padding:8px 12px;border:1px solid currentColor;border-radius:6px;background:var(--surface,#202124);color:var(--text,#fff);font:12px system-ui;overflow-wrap:anywhere'
-  document.body.append(banner)
-  let retry: (() => void) | undefined
-  function status(kind: string, message: string, action?: () => void) {
-    banner.dataset.saioSaveStatus = kind
-    banner.replaceChildren(document.createTextNode(message))
-    banner.setAttribute('role', kind === 'error' ? 'alert' : 'status')
-    retry = action
-    if (action) {
-      const button = document.createElement('button')
-      button.textContent = '重试 / Retry'
-      button.style.marginLeft = '8px'
-      button.onclick = () => retry?.()
-      banner.append(button)
-    }
-  }
+  const status = createConfigurationNotice('preferences')
   let native: NativePreferences
   let values: Values
   for (;;) {
@@ -90,7 +72,8 @@ export async function installSuitePreferences(role: string): Promise<{ flush(): 
     if (timer) { clearTimeout(timer); timer = undefined }
     if (pending) { await pending; if (savedRevision !== revision) return flush(); return }
     if (savedRevision === revision) return
-    pending = (async () => {
+    // Removing a focused retry button can synchronously fire focusout and re-enter flush.
+    pending = Promise.resolve().then(async () => {
       while (savedRevision !== revision) {
         const savingRevision = revision
         const snapshot = { ...values }
@@ -103,7 +86,7 @@ export async function installSuitePreferences(role: string): Promise<{ flush(): 
         savedRevision = savingRevision
       }
       status('saved', '配置已保存 / Configuration saved')
-    })()
+    })
     try { await pending } finally { pending = undefined }
   }
   const storage: Storage = {

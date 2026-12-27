@@ -644,18 +644,30 @@ func (s *Store) write(key string, v any, expected int64, source, digest string) 
 		}
 	}
 	ids := make([]int64, 0, len(nodes))
-	for nid := range nodes {
-		ids = append(ids, nid)
-	}
-	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-	for _, nid := range ids {
-		c := nodes[nid]
+	for nid, c := range nodes {
 		if prev, ok := old[nid]; ok && reflect.DeepEqual(prev, c) {
 			continue
 		}
-		if _, e = conn.ExecContext(ctx, "INSERT INTO node(document_id,node_id,parent_id,slot,kind,value) VALUES(?,?,?,?,?,?) ON CONFLICT(document_id,node_id) DO UPDATE SET parent_id=excluded.parent_id,slot=excluded.slot,kind=excluded.kind,value=excluded.value", id, nid, c.parent, c.slot, c.kind, c.value); e != nil {
+		ids = append(ids, nid)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	// Amortize SQLite statement parsing while keeping each batch below 999 parameters.
+	const batchSize = 128
+	args := make([]any, 0, 6*min(batchSize, len(ids)))
+	for len(ids) > 0 {
+		n := min(batchSize, len(ids))
+		args = args[:0]
+		for _, nid := range ids[:n] {
+			c := nodes[nid]
+			args = append(args, id, nid, c.parent, c.slot, c.kind, c.value)
+		}
+		query := "INSERT INTO node(document_id,node_id,parent_id,slot,kind,value) VALUES" +
+			strings.Repeat("(?,?,?,?,?,?),", n-1) + "(?,?,?,?,?,?)" +
+			" ON CONFLICT(document_id,node_id) DO UPDATE SET parent_id=excluded.parent_id,slot=excluded.slot,kind=excluded.kind,value=excluded.value"
+		if _, e = conn.ExecContext(ctx, query, args...); e != nil {
 			return 0, e
 		}
+		ids = ids[n:]
 		changed = true
 	}
 	if rev == 0 {

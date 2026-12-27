@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { invoke } from 'simlab-ui/configInvoke'
+import { SUCCESS_NOTICE_MS } from 'simlab-ui/configurationNotice'
 import { useI18n } from '@shared/i18n'
 import type { RandomMutationPacing, RemoteOperationConfig } from '../types'
 
@@ -13,6 +14,7 @@ const saving = ref(false)
 const loaded = ref(false)
 const error = ref('')
 const saved = ref(false)
+let savedTimer: ReturnType<typeof setTimeout> | undefined
 let epoch = 0
 const valid = computed(() =>
   typeof batchSize.value === 'number' && Number.isInteger(batchSize.value) && batchSize.value >= 1 && batchSize.value <= 100000 &&
@@ -24,6 +26,7 @@ async function load() {
   const id = props.serverId
   loaded.value = false
   saving.value = false
+  clearTimeout(savedTimer)
   saved.value = false
   error.value = ''
   loading.value = props.visible && !!id
@@ -47,6 +50,7 @@ async function save() {
   const id = props.serverId
   const pacing = { batch_size: Number(batchSize.value), delay_ms: Number(delayMs.value) }
   saving.value = true
+  clearTimeout(savedTimer)
   saved.value = false
   error.value = ''
   try {
@@ -55,6 +59,7 @@ async function save() {
     batchSize.value = result.batch_size
     delayMs.value = result.delay_ms
     saved.value = true
+    savedTimer = setTimeout(() => { saved.value = false }, SUCCESS_NOTICE_MS)
   } catch (e) {
     if (session === epoch) error.value = String(e)
   } finally {
@@ -63,7 +68,7 @@ async function save() {
 }
 
 watch([() => props.serverId, () => props.visible], load, { immediate: true })
-onBeforeUnmount(() => { epoch++ })
+onBeforeUnmount(() => { epoch++; clearTimeout(savedTimer) })
 </script>
 
 <template>

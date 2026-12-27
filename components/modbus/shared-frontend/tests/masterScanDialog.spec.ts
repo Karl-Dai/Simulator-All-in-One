@@ -16,7 +16,7 @@ beforeEach(() => {
  vi.mocked(App.AddScanGroups).mockImplementation(async (_id, groups) => groups.length)
  vi.mocked(App.CancelScan).mockResolvedValue(undefined)
 })
-afterEach(() => { wrapper?.unmount(); vi.resetAllMocks(); listeners.clear(); document.body.innerHTML = '' })
+afterEach(() => { wrapper?.unmount(); vi.useRealTimers(); vi.resetAllMocks(); listeners.clear(); document.body.innerHTML = '' })
 async function open(slaveID?: number) {
  wrapper = mount(ScanDialog, { attachTo: document.body, global: { provide: { selectedConnectionId: ref('c1'), selectedScanGroup: ref(slaveID == null ? null : { SlaveID: slaveID, Function: 'read_holding_registers', StartAddress: 0, Quantity: 20 }), refreshTree: vi.fn() }, stubs: { teleport: true } } })
  await flushPromises(); return wrapper
@@ -42,6 +42,7 @@ it('keeps the scanned target when the form changes and skips already-added range
  emitProgress('register'); await flushPromises()
  await wrapper.get('#scan-slave-id').setValue(9)
  vi.mocked(App.AddScanGroups).mockResolvedValueOnce(2).mockResolvedValueOnce(0)
+ vi.useFakeTimers()
  await button('将结果添加为轮询组').trigger('click'); await flushPromises()
  expect(App.AddScanGroups).toHaveBeenCalledTimes(1)
  expect(App.AddScanGroups).toHaveBeenCalledWith('c1', [
@@ -51,6 +52,9 @@ it('keeps the scanned target when the form changes and skips already-added range
  expect(wrapper.get('[role="status"]').text()).toContain('2')
  await button('将结果添加为轮询组').trigger('click'); await flushPromises()
  expect(App.AddScanGroups).toHaveBeenCalledTimes(2)
+ expect(wrapper.get('[role="status"]').text()).toContain('0')
+ await vi.advanceTimersByTimeAsync(3_000)
+ expect(wrapper.find('[role="status"]').exists()).toBe(false)
 })
 it('stops between batches and reports only committed groups', async () => {
  await open(7); await button('寄存器扫描').trigger('click'); await button('开始扫描').trigger('click'); await flushPromises()

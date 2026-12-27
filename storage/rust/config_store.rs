@@ -85,6 +85,38 @@ impl Store {
         create_private_directory(root)?;
         Self::open_file(&root.join("saio.db"), role, false)
     }
+    /// Older IEC101/102 builds kept their UI document in a role-local database.
+    /// Import it before the WebView fallback, preserving existing shared data.
+    pub fn migrate_role_ui(
+        &mut self,
+        root: &Path,
+        validate_preferences: fn(&Value) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let path = root.join(&self.role).join("saio.db");
+        if !path.try_exists().map_err(err)? {
+            return Ok(());
+        }
+        // This startup check must not authorize saves before the UI loads its revision.
+        let present = self
+            .db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM document WHERE role=? AND key='ui')",
+                [&self.role],
+                |row| row.get::<_, bool>(0),
+            )
+            .map_err(err)?;
+        if present {
+            return Ok(());
+        }
+        if let Some(value) = Self::open_file(&path, &self.role, true)?.load("ui")? {
+            validate_preferences(&value)?;
+            let data = serde_json::to_vec(&value).map_err(err)?;
+            self.migrate_json("ui", Some(&data), "role-database-v1")?;
+            self.revisions.remove("ui");
+        }
+        Ok(())
+    }
+
     fn open_file(path: &Path, role: &str, readonly: bool) -> Result<Self, String> {
         if !valid_role(role) {
             return Err("invalid configuration role".into());
@@ -528,6 +560,32 @@ pub fn read_project(path: &Path, role: &str, key: &str) -> Result<Value, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn role_ui_migration_is_absent_only_and_keeps_the_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for role in ["iec101.master", "iec101.slave", "iec102.master", "iec102.slave"] {
+            let legacy_dir = root.join(role);
+            let mut shared = Store::open(root, role).unwrap();
+            shared.migrate_role_ui(root, |_| Ok(())).unwrap();
+            assert!(!legacy_dir.exists());
+            let ui = serde_json::json!({"name": {"kind": "text", "value": role}});
+            let mut old = Store::open(&legacy_dir, role).unwrap();
+            old.load("ui").unwrap();
+            old.save("ui", &ui).unwrap();
+            shared.migrate_role_ui(root, |_| Ok(())).unwrap();
+            assert!(shared.save("ui", &Value::Null).is_err());
+            assert_eq!(shared.load("ui").unwrap(), Some(ui.clone()));
+            let empty = serde_json::json!({});
+            shared.save("ui", &empty).unwrap();
+            let mut reopened = Store::open(root, role).unwrap();
+            reopened.migrate_role_ui(root, |_| panic!("shared document must win")).unwrap();
+            assert_eq!(reopened.load("ui").unwrap(), Some(empty));
+            assert_eq!(old.load("ui").unwrap(), Some(ui));
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn new_database_and_journals_are_private() {
