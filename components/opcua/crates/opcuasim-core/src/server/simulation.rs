@@ -155,9 +155,10 @@ impl SimulationEngine {
                     tokio::select! {
                         _ = token_static.cancelled() => break,
                         _ = interval.tick() => {
-                            let changed: Vec<(String, String)> = {
+                            let mut changed = Vec::new();
+                            {
+                                let previous = vals_static.read().await;
                                 let guard = nm_static.address_space().read();
-                                let mut c = Vec::new();
                                 for (nid_str, nid) in &static_ids {
                                     if let Some(node) = guard.find(nid) {
                                         if let Some(dv) = node.as_node().get_attribute_max_age(
@@ -168,13 +169,15 @@ impl SimulationEngine {
                                             0.0,
                                         ) {
                                             if let Some(v) = &dv.value {
-                                                c.push((nid_str.clone(), format!("{}", v)));
+                                                let value = v.to_string();
+                                                if !matches!(previous.get(nid_str), Some((old, _)) if old == &value) {
+                                                    changed.push((nid_str.clone(), value));
+                                                }
                                             }
                                         }
                                     }
                                 }
-                                c
-                            };
+                            }
                             if !changed.is_empty() {
                                 let mut cv = vals_static.write().await;
                                 let mut s = seq_static.write().await;
@@ -342,6 +345,9 @@ impl SimulationEngine {
     pub async fn get_values_since(&self, since_seq: u64) -> (Vec<(String, String)>, u64) {
         let cv = self.current_values.read().await;
         let seq = *self.update_seq.read().await;
+        if seq <= since_seq {
+            return (Vec::new(), seq);
+        }
         let changed: Vec<(String, String)> = cv
             .iter()
             .filter(|(_, (_, s))| *s > since_seq)

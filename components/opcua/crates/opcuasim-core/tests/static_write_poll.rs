@@ -72,6 +72,11 @@ async fn static_node_client_writes_surface_to_engine() {
     conn.connect().await.expect("connect");
     let session = conn.get_session().await.expect("session");
 
+    let engine = server.simulation_engine().await.expect("engine");
+    let (initial, initial_seq) = engine.get_values_since(0).await;
+    assert_eq!(initial.len(), 1);
+    assert_eq!(initial_seq, 1);
+
     write_node_value(&session, "ns=2;s=Demo.Setpoint", "42.5", "Double")
         .await
         .expect("write");
@@ -79,9 +84,8 @@ async fn static_node_client_writes_surface_to_engine() {
     // The static poll task runs every 500ms; wait for two ticks plus margin.
     tokio::time::sleep(Duration::from_millis(1300)).await;
 
-    let engine = server.simulation_engine().await.expect("engine");
-    let (values, seq) = engine.get_values_since(0).await;
-    assert!(seq >= 1, "update_seq must advance, got {seq}");
+    let (values, seq) = engine.get_values_since(initial_seq).await;
+    assert_eq!(seq, initial_seq + 1, "only the write advances the cursor");
     let setpoint = values
         .iter()
         .find(|(nid, _)| nid == "Demo.Setpoint")
@@ -92,6 +96,9 @@ async fn static_node_client_writes_surface_to_engine() {
         "static write must surface in current_values, got {:?}",
         values
     );
+
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(engine.get_values_since(seq).await, (Vec::new(), seq));
 
     conn.disconnect().await.expect("disconnect");
     server.stop().await.expect("server stop");

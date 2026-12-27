@@ -94,35 +94,46 @@ func (s *Service) component(id string) (Component, error) {
 }
 
 func (s *Service) Snapshot() Snapshot {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	result := Snapshot{Version: s.manifest.SuiteVersion, Platform: runtime.GOOS, Architecture: runtime.GOARCH, Roles: []RoleState{}, Preferences: s.prefs, Warning: s.warning}
+	return s.snapshot(VerifyExecutable)
+}
+
+func (s *Service) snapshot(verify func(string, string) error) Snapshot {
+	// The manifest and bundle root are immutable. Check files outside the
+	// preferences lock, with bounded parallelism and stable catalog order.
+	result := Snapshot{Version: s.manifest.SuiteVersion, Platform: runtime.GOOS, Architecture: runtime.GOARCH, Roles: make([]RoleState, len(Roles))}
 	if result.Version == "" {
 		result.Version = "0.1.3"
 	}
-	// Copy preferences before leaving the lock; UI reads may overlap writes.
-	result.Preferences.Favorites = slices.Clone(s.prefs.Favorites)
-	result.Preferences.Recent = make(map[string]string, len(s.prefs.Recent))
-	for k, v := range s.prefs.Recent {
-		result.Preferences.Recent[k] = v
-	}
-	for _, role := range Roles {
-		state := RoleState{Role: role}
-		c, err := s.component(role.ID)
-		if err == nil {
-			state.Version = c.Version
-			var path string
-			path, err = ResolveExecutable(s.root, c.Executable)
-			if err == nil {
-				err = VerifyExecutable(path, c.SHA256)
+	var wg sync.WaitGroup
+	workers := min(3, runtime.GOMAXPROCS(0), len(Roles))
+	for start := range workers {
+		wg.Go(func() {
+			for i := start; i < len(Roles); i += workers {
+				role := Roles[i]
+				state := RoleState{Role: role}
+				c, err := s.component(role.ID)
+				if err == nil {
+					state.Version = c.Version
+					var path string
+					path, err = ResolveExecutable(s.root, c.Executable)
+					if err == nil {
+						err = verify(path, c.SHA256)
+					}
+				}
+				state.Ready = err == nil
+				if err != nil {
+					state.Error = err.Error()
+				}
+				result.Roles[i] = state
 			}
-		}
-		state.Ready = err == nil
-		if err != nil {
-			state.Error = err.Error()
-		}
-		result.Roles = append(result.Roles, state)
+		})
 	}
+	wg.Wait()
+
+	s.mu.Lock()
+	result.Preferences = clonePreferences(s.prefs)
+	result.Warning = s.warning
+	s.mu.Unlock()
 	return result
 }
 

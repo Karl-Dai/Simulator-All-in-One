@@ -45,6 +45,10 @@ const dataRefreshKey = inject<Ref<number>>('dataRefreshKey')!
 function pointKey(ioa: number, asduType: string) { return `${ioa}:${asduType}` }
 let dataMap = new Map<string, DataPointInfo>()
 const displayPoints = shallowRef<DataPointInfo[]>([])
+// 索引、分类和筛选结果共享同一批普通行对象。动态字段原地更新，
+// 每批只通知可见行和变位抽屉，按值排序时才额外刷新顺序。
+const rowRevision = ref(0)
+const valueRevision = ref(0)
 const categoryCounts = inject<Ref<Map<string, number>>>('categoryCounts')!
 let currentServerId: string | null = null
 let currentCA: number | null = null
@@ -212,8 +216,8 @@ const OVERSCAN = 10
 const scrollTop = ref(0)
 const containerHeight = ref(400)
 
-// === Rebuild display array from dataMap + update category counts ===
-function updateDisplay() {
+// 仅在点定义增删改或整表重载后重建。
+function rebuildDisplay() {
   const arr = Array.from(dataMap.values())
   arr.sort((a, b) => a.ioa - b.ioa)
   displayPoints.value = arr
@@ -235,8 +239,34 @@ function markChanged(key: string) {
   }, 3000))
 }
 
-// 用后端返回的完整列表替换 dataMap，避免删除/重建 server 等场景下
-// 旧条目残留累加（前端 server_id 复用时 watcher 不触发 reset）。
+// 仅比较同一 (ioa, asdu_type) 下的定义字段。
+function sameDefinition(a: DataPointInfo, b: DataPointInfo) {
+  return a.category === b.category && a.name === b.name && a.comment === b.comment
+    && a.mapping_common_address === b.mapping_common_address
+    && a.mapping_ioa === b.mapping_ioa && a.mapping_asdu_type === b.mapping_asdu_type
+    && a.command_qualifier === b.command_qualifier
+    && a.select_before_operate === b.select_before_operate
+}
+
+interface SnapshotChanges { rows: boolean; values: boolean }
+
+function applySnapshot(
+  key: string, old: DataPointInfo, snapshot: DataPointValueSnapshot, changes: SnapshotChanges,
+) {
+  if (!snapshotDiffers(old, snapshot)) return
+  if (old.value !== snapshot.value) {
+    markChanged(key)
+    changes.values = true
+  }
+  Object.assign(old, snapshot)
+  changes.rows = true
+}
+
+function publishSnapshots(changes: SnapshotChanges) {
+  if (changes.rows) rowRevision.value++
+  if (changes.values) valueRevision.value++
+}
+
 // Merge one slow-poll point into a target map, flashing it if the value moved.
 // `flashNew` 控制"首次出现的点"是否高亮:切站后的首批加载,全部点都是新点
 // 但并非值变化,不应逐点挂 3s setTimeout(2000 点/类型时会瞬时数千个定时器,
@@ -265,7 +295,8 @@ function mergeSlowPoint(
     return
   }
   if (old ? old.value !== p.value : flashNew) markChanged(key)
-  target.set(key, p)
+  // 缓存拥有自己的行对象，后续合并快照不修改原始响应。
+  target.set(key, { ...p })
 }
 
 let loadInFlight = false
@@ -296,12 +327,19 @@ async function loadDataPoints() {
       sinceSeq: lastSeq,
     })
     if (!isCurrentSelection(srvId, ca, epoch)) return
+    const changes = { rows: false, values: false }
+    let rebuild = initialLoad && displayPoints.value.length > 0
     for (const p of resp.points) {
       const key = pointKey(p.ioa, p.asdu_type)
-      mergeSlowPoint(dataMap, p, dataMap.get(key), !initialLoad)
+      const old = dataMap.get(key)
+      if (old && sameDefinition(old, p)) {
+        if (!activeMutations.value.has(key)) applySnapshot(key, old, p, changes)
+      } else {
+        mergeSlowPoint(dataMap, p, old, !initialLoad)
+        rebuild = true
+      }
     }
     lastSeq = resp.seq
-    let changed = resp.points.length > 0
 
     if (dataMap.size !== resp.total_count) {
       // A point was removed — rebuild from scratch, diffing against the
@@ -324,10 +362,11 @@ async function loadDataPoints() {
       }
       dataMap = next
       lastSeq = full.seq
-      changed = true
+      rebuild = true
     }
 
-    if (changed) updateDisplay()
+    if (rebuild) rebuildDisplay()
+    else publishSnapshots(changes)
   } catch (e) {
     if (isCurrentSelection(srvId, ca, epoch)) {
       console.error('Failed to load data points:', e)
@@ -547,7 +586,7 @@ const scopedPoints = computed(() => {
 })
 
 // === Filtered points ===
-const filteredPoints = computed(() => {
+const searchResults = computed(() => {
   let pts = scopedPoints.value
   const q = searchQuery.value.trim()
   if (/^\d+$/.test(q)) {
@@ -561,27 +600,26 @@ const filteredPoints = computed(() => {
     )
   }
 
-  const direction = sortDirection.value === 'asc' ? 1 : -1
   return pts
-    .map((point, index) => ({ point, index }))
-    .sort((left, right) => {
-      const a = left.point[sortKey.value]
-      const b = right.point[sortKey.value]
-      let compared: number
-      if (sortKey.value === 'ioa') {
-        compared = Number(a) - Number(b)
-      } else if (sortKey.value === 'value') {
-        const aNumber = Number(a)
-        const bNumber = Number(b)
-        compared = Number.isFinite(aNumber) && Number.isFinite(bNumber)
-          ? aNumber - bNumber
-          : String(a).localeCompare(String(b), undefined, { numeric: true })
-      } else {
-        compared = String(a).localeCompare(String(b), undefined, { numeric: true })
-      }
-      return compared === 0 ? left.index - right.index : compared * direction
-    })
-    .map(({ point }) => point)
+})
+
+const collator = new Intl.Collator(undefined, { numeric: true })
+const filteredPoints = computed(() => {
+  const pts = searchResults.value
+  const key = sortKey.value
+  const direction = sortDirection.value === 'asc' ? 1 : -1
+  // displayPoints 已按 IOA 升序排列，分类和搜索均保序。
+  if (key === 'ioa' && direction === 1) return pts
+  if (key === 'value') void valueRevision.value
+  return pts.slice().sort((left, right) => {
+    if (key === 'ioa') return (left.ioa - right.ioa) * direction
+    const a = left[key]
+    const b = right[key]
+    if (key === 'value' && Number.isFinite(Number(a)) && Number.isFinite(Number(b))) {
+      return (Number(a) - Number(b)) * direction
+    }
+    return collator.compare(a, b) * direction
+  })
 })
 
 const pointCountLabel = computed(() => {
@@ -614,7 +652,10 @@ const visibleEnd = computed(() => {
   const count = Math.ceil(containerHeight.value / ROW_HEIGHT) + OVERSCAN * 2
   return Math.min(filteredPoints.value.length, visibleStart.value + count)
 })
-const visibleRows = computed(() => filteredPoints.value.slice(visibleStart.value, visibleEnd.value))
+const visibleRows = computed(() => {
+  void rowRevision.value
+  return filteredPoints.value.slice(visibleStart.value, visibleEnd.value)
+})
 const offsetY = computed(() => visibleStart.value * ROW_HEIGHT)
 
 // Coalesce scroll events into one update per animation frame — the raw event
@@ -1005,7 +1046,7 @@ async function deleteSelectedPoints() {
     for (const t of targets) dataMap.delete(pointKey(t.ioa, t.asdu_type))
     selectedRows.value = []
     emitSelection()
-    updateDisplay()
+    rebuildDisplay()
     await loadDataPoints()
   } catch (e) {
     await showAlert(String(e))
@@ -1093,18 +1134,14 @@ async function pollActivePointValues(pollEpoch: number) {
     })
     if (!activeValuePollIsCurrent(config, pollEpoch)) return
 
-    let changed = false
+    const changes = { rows: false, values: false }
     for (const snapshot of Array.isArray(snapshots) ? snapshots : []) {
       const key = pointKey(snapshot.ioa, snapshot.asdu_type)
       if (!config.keys.has(key)) continue
       const old = dataMap.get(key)
-      if (!old || !snapshotDiffers(old, snapshot)) continue
-      if (old.value !== snapshot.value) markChanged(key)
-      // 轻量快照只覆盖动态字段，点名、分类、映射和遥控参数等静态定义沿用缓存。
-      dataMap.set(key, { ...old, ...snapshot })
-      changed = true
+      if (old) applySnapshot(key, old, snapshot, changes)
     }
-    if (changed) updateDisplay()
+    publishSnapshots(changes)
   } catch (e) {
     if (activeValuePollIsCurrent(config, pollEpoch)) {
       console.error('Failed to load active point values:', e)
@@ -1185,8 +1222,8 @@ async function refreshActiveMutations() {
 }
 
 const activeMutationRows = computed<PointMutationRow[]>(() => {
-  // displayPoints 的引用随 targeted poll 更新；读取它让当前值变化触发本 computed。
   void displayPoints.value
+  void valueRevision.value
   return Array.from(activeMutationDetails.value.values())
     .map(info => ({
       ...info,

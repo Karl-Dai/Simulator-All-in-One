@@ -101,9 +101,38 @@ async fn reconnect_restores_subscription() {
     );
     node.access_mode = AccessMode::Subscription { interval_ms: 200.0 };
     sub_mgr
-        .add_nodes(vec![node], Some(&session))
+        .add_nodes(vec![node.clone(), node.clone()], Some(&session))
         .await
         .expect("subscribe");
+    let sid = session
+        .subscription_state()
+        .lock()
+        .subscription_ids()
+        .unwrap()[0];
+    let (ids, _) = session.call_get_monitored_items(sid).await.unwrap();
+    assert_eq!(ids.len(), 1, "batch duplicates must be coalesced");
+    sub_mgr
+        .add_nodes(vec![node.clone()], Some(&session))
+        .await
+        .unwrap();
+    assert_eq!(session.call_get_monitored_items(sid).await.unwrap().0, ids);
+    node.access_mode = AccessMode::Subscription { interval_ms: 100.0 };
+    sub_mgr
+        .add_nodes(vec![node.clone()], Some(&session))
+        .await
+        .unwrap();
+    assert_eq!(
+        session.call_get_monitored_items(sid).await.unwrap().0.len(),
+        1
+    );
+    sub_mgr.remove_nodes(&[node.node_id.clone()]).await.unwrap();
+    assert!(session
+        .call_get_monitored_items(sid)
+        .await
+        .unwrap()
+        .0
+        .is_empty());
+    sub_mgr.add_nodes(vec![node], Some(&session)).await.unwrap();
 
     // 3. Expect live updates.
     tokio::time::sleep(Duration::from_millis(800)).await;
@@ -172,6 +201,21 @@ async fn reconnect_restores_subscription() {
         .add_nodes(vec![node2], Some(&session2))
         .await
         .expect("resubscribe");
+    let ids = session2
+        .subscription_state()
+        .lock()
+        .subscription_ids()
+        .unwrap();
+    assert_eq!(ids.len(), 1);
+    assert_eq!(
+        session2
+            .call_get_monitored_items(ids[0])
+            .await
+            .unwrap()
+            .0
+            .len(),
+        1
+    );
 
     tokio::time::sleep(Duration::from_millis(800)).await;
     assert!(

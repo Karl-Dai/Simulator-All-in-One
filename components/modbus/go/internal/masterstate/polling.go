@@ -19,29 +19,77 @@ func (c *connection) findGroup(id string) (int, error) {
 	return -1, fmt.Errorf("scan group not found: %s", id)
 }
 func (m *Manager) AddScanGroup(id string, g ScanGroup) (ScanGroup, error) {
-	eg, err := g.engine()
+	added, err := m.addScanGroups(id, []ScanGroup{g}, false)
 	if err != nil {
 		return ScanGroup{}, err
 	}
-	if err := project.ValidateScanPoints(eg.Function.FCByte(), g.StartAddress, g.Quantity, g.Points); err != nil {
-		return ScanGroup{}, err
+	return clone(added[0]), nil
+}
+
+// AddScanGroups imports discovered ranges. Manual additions may intentionally
+// repeat a range, but importing the same scan results twice must be harmless.
+func (m *Manager) AddScanGroups(id string, groups []ScanGroup) (int, error) {
+	added, err := m.addScanGroups(id, groups, true)
+	return len(added), err
+}
+
+func (m *Manager) addScanGroups(id string, groups []ScanGroup, unique bool) ([]ScanGroup, error) {
+	// Finish all fallible validation before publishing any part of the batch.
+	for _, g := range groups {
+		eg, err := g.engine()
+		if err != nil {
+			return nil, err
+		}
+		if err := project.ValidateScanPoints(eg.Function.FCByte(), g.StartAddress, g.Quantity, g.Points); err != nil {
+			return nil, err
+		}
 	}
 	c, err := m.get(id)
 	if err != nil {
-		return ScanGroup{}, err
+		return nil, err
 	}
 	c.op.Lock()
 	defer c.op.Unlock()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.dead || c.stopping {
-		return ScanGroup{}, fmt.Errorf("connection removed or stopping")
+		return nil, fmt.Errorf("connection removed or stopping")
 	}
-	g = clone(g)
-	g.ID = "group_" + strconv.FormatUint(m.sequence.Add(1), 10)
-	g.IsPolling = false
-	c.groups = append(c.groups, g)
-	return clone(g), nil
+	type scanRange struct {
+		slave           uint8
+		function        string
+		start, quantity uint16
+	}
+	key := func(g ScanGroup) scanRange {
+		slave := c.settings.SlaveID
+		if g.SlaveID != nil {
+			slave = *g.SlaveID
+		}
+		return scanRange{slave, g.Function, g.StartAddress, g.Quantity}
+	}
+	var seen map[scanRange]bool
+	if unique {
+		seen = make(map[scanRange]bool, len(c.groups)+len(groups))
+		for _, g := range c.groups {
+			seen[key(g)] = true
+		}
+	}
+	added := make([]ScanGroup, 0, len(groups))
+	for _, g := range groups {
+		if unique {
+			k := key(g)
+			if seen[k] {
+				continue
+			}
+			seen[k] = true
+		}
+		g = clone(g)
+		g.ID = "group_" + strconv.FormatUint(m.sequence.Add(1), 10)
+		g.IsPolling = false
+		added = append(added, g)
+	}
+	c.groups = append(c.groups, added...)
+	return added, nil
 }
 func (m *Manager) ListScanGroups(id string) ([]ScanGroup, error) {
 	c, err := m.get(id)

@@ -83,6 +83,51 @@ func TestCompleteManifestAndIntegrity(t *testing.T) {
 	}
 }
 
+func TestSnapshotAllowsPreferenceChangesWhileVerifying(t *testing.T) {
+	root, data, _ := fixture(t, "program")
+	s := newService(t, root, data)
+	started := make(chan struct{})
+	resume := make(chan struct{})
+	var once sync.Once
+	done := make(chan Snapshot, 1)
+	go func() {
+		done <- s.snapshot(func(path, digest string) error {
+			once.Do(func() { close(started) })
+			<-resume
+			return VerifyExecutable(path, digest)
+		})
+	}()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		close(resume)
+		t.Fatal("verification did not start")
+	}
+	saved := make(chan error, 1)
+	go func() {
+		_, err := s.SetTheme("dark")
+		saved <- err
+	}()
+	select {
+	case err := <-saved:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("verification blocked preference updates")
+	}
+	close(resume)
+	got := <-done
+	if got.Preferences.Theme != "dark" {
+		t.Error("snapshot returned stale preferences")
+	}
+	for i, role := range got.Roles {
+		if role.ID != Roles[i].ID || !role.Ready {
+			t.Errorf("unexpected role at %d: %+v", i, role)
+		}
+	}
+}
+
 func TestManifestRejectsIncompleteDuplicateWrongTarget(t *testing.T) {
 	_, _, m := fixture(t, "program")
 	cases := []struct {

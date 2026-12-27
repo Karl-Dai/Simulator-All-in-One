@@ -64,6 +64,9 @@ func (a *App) DeleteConnection(id string) error {
 func (a *App) AddScanGroup(id string, g masterstate.ScanGroup) (masterstate.ScanGroup, error) {
 	return changeValue(a, []string{id}, func() (masterstate.ScanGroup, error) { return a.manager.AddScanGroup(id, g) })
 }
+func (a *App) AddScanGroups(id string, groups []masterstate.ScanGroup) (int, error) {
+	return changeValue(a, []string{id}, func() (int, error) { return a.manager.AddScanGroups(id, groups) })
+}
 func (a *App) UpdateScanGroup(id string, g masterstate.ScanGroup) error {
 	return a.change([]string{id}, func() error { return a.manager.UpdateScanGroup(id, g) })
 }

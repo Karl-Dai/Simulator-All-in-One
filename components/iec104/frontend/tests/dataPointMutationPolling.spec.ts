@@ -173,6 +173,80 @@ describe('DataPointTable 活动变位轮询', () => {
     wrapper.unmount()
   })
 
+  it('快速变位更新可见行和变位抽屉，复用分类、搜索结果和 IOA 冲突索引', async () => {
+    installBackend()
+    const { wrapper, refs } = mountTable()
+    await selectStation(refs)
+    const vm = wrapper.vm as unknown as {
+      refreshActiveMutations: () => Promise<void>
+      filteredPoints: DataPointInfo[]
+      duplicateIoaMap: Map<string, string>
+      activeMutationRows: { value: string }[]
+    }
+    refs.selectedCategory.value = 'single_point'
+    await nextTick()
+    await wrapper.find('input.search-input').setValue('SP 1')
+    await vm.refreshActiveMutations()
+    const rows = vm.filteredPoints
+    const counts = refs.categoryCounts.value
+    const conflicts = vm.duplicateIoaMap
+    expect(vm.activeMutationRows[0].value).toBe('OFF')
+
+    await vi.advanceTimersByTimeAsync(1000)
+    await settle()
+    expect(wrapper.find('.value-text').text()).toBe('ON')
+    expect(wrapper.find('td.col-timestamp').text()).toBe('tick-1')
+    expect(vm.activeMutationRows[0].value).toBe('ON')
+    expect(vm.filteredPoints).toBe(rows)
+    expect(vm.filteredPoints[0].value).toBe('ON')
+    expect(refs.categoryCounts.value).toBe(counts)
+    expect(vm.duplicateIoaMap).toBe(conflicts)
+    wrapper.unmount()
+  })
+
+  it('慢增量仅在值改变时更新值排序，点定义变化时刷新过滤和冲突标记', async () => {
+    const a = point('2')
+    const b = { ...point('3'), ioa: 2, name: 'SP 2' }
+    let response = { points: [b, a], seq: 1, total_count: 2 }
+    invokeMock.mockImplementation(async (command: string) =>
+      command === 'list_data_points_since' ? response : [])
+    const { wrapper, refs } = mountTable()
+    await selectStation(refs)
+    const vm = wrapper.vm as unknown as {
+      displayPoints: DataPointInfo[]
+      filteredPoints: DataPointInfo[]
+      duplicateIoaMap: Map<string, string>
+    }
+    const refresh = async (points: DataPointInfo[], total = 2) => {
+      response = { points, seq: response.seq + 1, total_count: total }
+      refs.dataRefreshKey.value++
+      await settle()
+    }
+    expect(vm.filteredPoints).toBe(vm.displayPoints)
+    expect(vm.filteredPoints.map(p => p.ioa)).toEqual([1, 2])
+    const counts = refs.categoryCounts.value
+    const conflicts = vm.duplicateIoaMap
+    await wrapper.findAll('th.sortable')[3].trigger('click')
+    const sorted = vm.filteredPoints
+    await refresh([{ ...a, timestamp: 'new' }])
+    expect(wrapper.find('td.col-timestamp').text()).toBe('new')
+    expect(vm.filteredPoints).toBe(sorted)
+    await refresh([{ ...a, value: '4' }])
+    expect(vm.filteredPoints.map(p => p.ioa)).toEqual([2, 1])
+    expect(refs.categoryCounts.value).toBe(counts)
+    expect(vm.duplicateIoaMap).toBe(conflicts)
+
+    await wrapper.find('input.search-input').setValue('SP 1')
+    expect(vm.filteredPoints).toHaveLength(1)
+    await refresh([{ ...a, name: 'renamed' }])
+    expect(vm.filteredPoints).toHaveLength(0)
+    await wrapper.find('input.search-input').setValue('')
+    await refresh([{ ...a, asdu_type: 'M_DP_NA_1', category: 'double_point' }], 3)
+    expect(refs.categoryCounts.value.get('double_point')).toBe(1)
+    expect(wrapper.findAll('.dup-ioa-badge')).toHaveLength(2)
+    wrapper.unmount()
+  })
+
   it('s1 慢响应占用 in-flight 时切到 s2,丢弃 s1 并在 finally 补载 s2', async () => {
     const delayedS1 = deferred<{ points: DataPointInfo[]; seq: number; total_count: number }>()
     invokeMock.mockImplementation((command: string, args?: { serverId?: string }) => {

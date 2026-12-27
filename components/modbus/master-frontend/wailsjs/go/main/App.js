@@ -6,6 +6,10 @@ export function AddScanGroup(arg1, arg2) {
   return window['go']['main']['App']['AddScanGroup'](arg1, arg2);
 }
 
+export function AddScanGroups(arg1, arg2) {
+  return window['go']['main']['App']['AddScanGroups'](arg1, arg2);
+}
+
 export function CalculateCRC16(arg1) {
   return window['go']['main']['App']['CalculateCRC16'](arg1);
 }

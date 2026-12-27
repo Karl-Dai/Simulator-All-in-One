@@ -3,7 +3,7 @@
 //! 然后打印 12s 内的所有 PmuEvent,定位握手卡在哪一步。
 //!
 //! Usage:
-//!   cargo run -p pmusim-app --example v2_master_repro -- <host> <mgmt_port> <listen_port>
+//!   SAIO_PMU_RAW_FRAMES=1 cargo run -p pmusim-app --example v2_master_repro -- <host> <mgmt_port> <listen_port>
 
 use std::time::{Duration, Instant};
 

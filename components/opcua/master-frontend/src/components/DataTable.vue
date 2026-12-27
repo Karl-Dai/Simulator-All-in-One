@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import SuiteIcon from 'simlab-ui/Icon.vue'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from '@shared/i18n'
 import { showConfirm } from '@shared/composables/useDialog'
 import EmptyState from '@shared/components/EmptyState.vue'
@@ -23,6 +23,12 @@ const {
 const search = ref('')
 const multiSelected = ref<Set<string>>(new Set())
 const selectedGroupId = ref('')
+
+// Node IDs can be identical on unrelated servers.
+watch(selectedConnectionId, () => {
+  multiSelected.value.clear()
+  selectedGroupId.value = ''
+}, { flush: 'sync' })
 
 const rows = computed<MonitoredRow[]>(() => {
   const query = search.value.trim().toLowerCase()
@@ -59,18 +65,21 @@ function toggleMulti(nodeId: string) {
 }
 
 async function removeOne(nodeId: string) {
-  if (!selectedConnectionId.value) return
-  if (!(await showConfirm(t('dataTable.remove')))) return
-  await removeMonitoredNodes(selectedConnectionId.value, [nodeId])
+  const id = selectedConnectionId.value
+  if (!id || !(await showConfirm(t('dataTable.remove'))) || id !== selectedConnectionId.value) return
+  await removeMonitoredNodes(id, [nodeId])
+  if (id !== selectedConnectionId.value) return
   multiSelected.value.delete(nodeId)
   if (selectedNodeId.value === nodeId) selectNode(null)
 }
 
 async function removeSelected() {
-  if (!selectedConnectionId.value || multiSelected.value.size === 0) return
-  if (!(await showConfirm(t('dataTable.removeSelected')))) return
+  const connId = selectedConnectionId.value
+  if (!connId || multiSelected.value.size === 0) return
   const ids = [...multiSelected.value]
-  await removeMonitoredNodes(selectedConnectionId.value, ids)
+  if (!(await showConfirm(t('dataTable.removeSelected'))) || connId !== selectedConnectionId.value) return
+  await removeMonitoredNodes(connId, ids)
+  if (connId !== selectedConnectionId.value) return
   for (const id of ids) {
     if (selectedNodeId.value === id) selectNode(null)
   }

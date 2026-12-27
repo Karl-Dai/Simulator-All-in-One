@@ -21,6 +21,28 @@ it('waits for an active Wails configuration request and a second flusher before 
  second.resolve(); await settle()
  expect(confirm).toHaveBeenCalledOnce(); expect(app.SetTheme).toBeTypeOf('function')
 })
+it.each(['SetScanPoints', 'AddScanGroups'])('blocks close on failed %s and waits for a new save before retry', async method => {
+ const store = await import('../../ui/configClose')
+ let requested!: () => void
+ const first = deferred(), retry = deferred()
+ const confirm = vi.fn().mockResolvedValue(undefined)
+ const save = vi.fn().mockReturnValueOnce(first.promise.then(() => { throw new Error('save failed') })).mockReturnValueOnce(retry.promise)
+ const app = { [method]: save, EnableConfigurationClose: vi.fn().mockResolvedValue(undefined), ConfirmConfigurationClose: confirm }
+ host.go = { main: { App: app } }
+ await store.installWailsConfigurationClose((_event, callback) => { requested = callback; return () => {} })
+ const failure = app[method]!().catch((e: Error) => e.message)
+ requested(); await settle()
+ expect(confirm).not.toHaveBeenCalled()
+ first.resolve(); await failure; await settle()
+ expect(confirm).not.toHaveBeenCalled()
+ expect(document.body.inert).toBe(false)
+ expect(document.querySelector('[data-saio-close-error]')?.textContent).toContain('save failed')
+ const saving = app[method]!()
+ document.querySelector<HTMLButtonElement>('[data-saio-close-error] button')!.click(); await settle()
+ expect(confirm).not.toHaveBeenCalled()
+ retry.resolve(); await saving; await settle()
+ expect(confirm).toHaveBeenCalledOnce()
+})
 it('keeps the window editable on save error and retries the complete close flow', async () => {
  const store = await import('../../ui/configClose'); let requested!: () => void
  const flush = vi.fn().mockRejectedValueOnce(new Error('database locked')).mockResolvedValue(undefined)

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, provide, ref } from 'vue'
+import { onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { invoke } from 'simlab-ui/configInvoke'
 import { listen } from '@tauri-apps/api/event'
 import Toolbar from './components/Toolbar.vue'
@@ -44,6 +44,9 @@ async function refreshConfig() {
 }
 
 async function refreshAll() {
+  // A loaded project can reuse node IDs from the previous address space.
+  resetSimValues()
+  selectedNodeId.value = null
   await Promise.all([refreshStatus(), refreshAddressSpace(), refreshConfig()])
 }
 
@@ -89,20 +92,38 @@ provide(serverContextKey, {
 // events; the frontend polls `get_simulation_values_since` like the 104 app
 // polls `list_data_points_since`.
 let simTimer: number | null = null
+let simEpoch = 0
+let pollingEpoch: number | undefined
 
-async function pollSimValues() {
+function resetSimValues() {
+  simEpoch++
+  currentValues.value.clear()
+  lastSimSeq.value = 0
+}
+
+watch(() => status.value.state, resetSimValues, { flush: 'sync' })
+
+async function pollSimValues(): Promise<void> {
+  const epoch = simEpoch
+  if (status.value.state !== 'Running' || pollingEpoch === epoch) return
+  pollingEpoch = epoch
   try {
-    const resp = await invoke<SimValuesResponse>('get_simulation_values_since', {
-      seq: lastSimSeq.value,
-    })
-    if (resp.values.length > 0) {
-      for (const value of resp.values) {
-        currentValues.value.set(value.node_id, value.value)
-      }
+    const seq = lastSimSeq.value
+    const resp = await invoke<SimValuesResponse>('get_simulation_values_since', { seq })
+    if (epoch !== simEpoch) return
+    if (resp.seq < seq) {
+      // The engine restarted without a state event. Fetch a fresh baseline.
+      resetSimValues()
+      return pollSimValues()
+    }
+    for (const value of resp.values) {
+      currentValues.value.set(value.node_id, value.value)
     }
     lastSimSeq.value = resp.seq
   } catch (error) {
     console.warn('simulation poll failed', error)
+  } finally {
+    if (pollingEpoch === epoch) pollingEpoch = undefined
   }
 }
 
@@ -117,6 +138,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  simEpoch++
   unlistenServerState?.()
   if (simTimer !== null) {
     window.clearInterval(simTimer)

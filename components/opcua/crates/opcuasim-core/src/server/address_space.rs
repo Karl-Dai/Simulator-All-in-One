@@ -561,7 +561,7 @@ pub fn add_variable_node(
     inserted
 }
 
-/// Add the EURange property (array [low, high] of Double) to a variable node.
+/// The server reads EURange as a scalar Range extension object.
 /// Percent deadband filtering requires this property (OPC UA Part 4 7.17.4).
 fn add_eu_range_property(
     address_space: &mut AddressSpace,
@@ -571,9 +571,14 @@ fn add_eu_range_property(
     let var_id = make_node_id(namespace_index, &node.node_id);
     let prop_id = NodeId::new(namespace_index, format!("{}_EURange", node.node_id));
     let prop = VariableBuilder::new(&prop_id, "EURange", "EURange")
-        .data_type(DataTypeId::Double)
-        .value(Variant::from(vec![node.eu_range_low, node.eu_range_high]))
-        .value_rank(1)
+        .data_type(DataTypeId::Range)
+        .value(Variant::ExtensionObject(ExtensionObject::from_message(
+            opcua_types::Range {
+                low: node.eu_range_low,
+                high: node.eu_range_high,
+            },
+        )))
+        .value_rank(-1)
         .build();
     address_space.insert(
         prop,

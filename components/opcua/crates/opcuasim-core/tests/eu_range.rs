@@ -78,7 +78,7 @@ async fn eu_range_property_and_percent_deadband() {
     conn.connect().await.expect("connect");
     let session: Arc<Session> = conn.get_session().await.expect("session");
 
-    // 1. Read the EURange property: ns=2;s=Demo.Sine_EURange, Double array.
+    // 1. Read the EURange property: ns=2;s=Demo.Sine_EURange, scalar Range.
     let prop_id: NodeId = "ns=2;s=Demo.Sine_EURange".parse().expect("prop id");
     let values = session
         .read(
@@ -95,25 +95,12 @@ async fn eu_range_property_and_percent_deadband() {
         dv.status
     );
     let v = dv.value.as_ref().expect("EURange value");
-    let arr = match v {
-        Variant::Array(a) => a,
-        other => panic!("expected Array, got {other:?}"),
+    let Variant::ExtensionObject(obj) = v else {
+        panic!("expected Range extension object, got {v:?}");
     };
-    assert_eq!(
-        arr.values.len(),
-        2,
-        "EURange should have exactly 2 elements"
-    );
-    let low = match &arr.values[0] {
-        Variant::Double(d) => *d,
-        other => panic!("expected Double[0], got {other:?}"),
-    };
-    let high = match &arr.values[1] {
-        Variant::Double(d) => *d,
-        other => panic!("expected Double[1], got {other:?}"),
-    };
-    assert_eq!(low, -50.0);
-    assert_eq!(high, 50.0);
+    let range = obj.inner_as::<opcua_types::Range>().expect("decoded Range");
+    assert_eq!(range.low, -50.0);
+    assert_eq!(range.high, 50.0);
 
     // 2. Percent deadband subscription must succeed.
     let sub_mgr = SubscriptionManager::new();
@@ -135,8 +122,23 @@ async fn eu_range_property_and_percent_deadband() {
         "percent deadband subscription should succeed: {result:?}"
     );
 
-    tokio::time::sleep(Duration::from_millis(600)).await;
-    assert!(sub_mgr.get_update_seq().await > 0, "expected data changes");
+    let sid = session
+        .subscription_state()
+        .lock()
+        .subscription_ids()
+        .unwrap()[0];
+    assert_eq!(
+        session.call_get_monitored_items(sid).await.unwrap().0.len(),
+        1
+    );
+    let initial = sub_mgr.get_update_seq().await;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while sub_mgr.get_update_seq().await == initial {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("expected a data-change notification after the initial read");
 
     conn.disconnect().await.expect("disconnect");
     server.stop().await.expect("server stop");

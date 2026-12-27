@@ -399,14 +399,7 @@ impl MasterStation {
             }
             drop(sessions_r);
 
-            emit_event(
-                &event_tx,
-                PmuEvent::RawFrame {
-                    idcode: session_idcode.clone(),
-                    direction: "recv".into(),
-                    hex: hex_encode(&frame_data),
-                },
-            );
+            emit_raw_frame(&event_tx, &session_idcode, "recv", &frame_data);
         }
 
         // Cleanup.
@@ -822,7 +815,7 @@ impl MasterStation {
 
     /// Read loop for a V3 master-initiated outbound data pipe.
     /// Parses each frame using the session's cached CFG-2 (falling back to
-    /// CFG-1) dimensions, emits DataFrame + RawFrame events. Cleanup is
+    /// CFG-1) dimensions, emits DataFrame and optional RawFrame events. Cleanup is
     /// uid-checked so a stale loop never disturbs a successor session.
     async fn data_read_loop_outbound(
         idcode: String,
@@ -858,14 +851,7 @@ impl MasterStation {
                 Err(_) => break,
             };
 
-            emit_event(
-                &event_tx,
-                PmuEvent::RawFrame {
-                    idcode: idcode.clone(),
-                    direction: "recv".into(),
-                    hex: hex_encode(&frame_data),
-                },
-            );
+            emit_raw_frame(&event_tx, &idcode, "recv", &frame_data);
 
             // If we didn't have CFG dims when the loop started (rare — pipe
             // opened before CFG-2 reply landed), look once and cache.
@@ -1121,14 +1107,7 @@ impl MasterStation {
         frame: &Frame,
         raw: &[u8],
     ) {
-        emit_event(
-            event_tx,
-            PmuEvent::RawFrame {
-                idcode: idcode.to_string(),
-                direction: "recv".into(),
-                hex: hex_encode(raw),
-            },
-        );
+        emit_raw_frame(event_tx, idcode, "recv", raw);
 
         match frame {
             Frame::Command(cmd) => {
@@ -1308,14 +1287,7 @@ impl MasterStation {
             return;
         }
 
-        emit_event(
-            event_tx,
-            PmuEvent::RawFrame {
-                idcode: idcode.to_string(),
-                direction: "send".into(),
-                hex: hex_encode(&raw),
-            },
-        );
+        emit_raw_frame(event_tx, idcode, "send", &raw);
     }
 
     /// Build and send CFG-2 based on the stored CFG-1 template.
@@ -1453,14 +1425,7 @@ impl MasterStation {
             }
         }
 
-        emit_event(
-            event_tx,
-            PmuEvent::RawFrame {
-                idcode: idcode.to_string(),
-                direction: "send".into(),
-                hex: hex_encode(&raw),
-            },
-        );
+        emit_raw_frame(event_tx, idcode, "send", &raw);
         emit_event(
             event_tx,
             PmuEvent::Cfg2Sent {
@@ -1811,8 +1776,14 @@ async fn read_frame(reader: &mut OwnedReadHalf) -> Result<Vec<u8>, String> {
     Ok(buf)
 }
 
-fn hex_encode(data: &[u8]) -> String {
-    data.iter().map(|b| format!("{b:02x}")).collect()
+fn emit_raw_frame(tx: &EventSender, idcode: &str, direction: &str, data: &[u8]) {
+    if let Some(hex) = pmusim_core::raw_frame_hex(data) {
+        emit_event(tx, PmuEvent::RawFrame {
+            idcode: idcode.into(),
+            direction: direction.into(),
+            hex,
+        });
+    }
 }
 
 fn data_frame_to_info(df: &pmusim_core::protocol::frame::DataFrame) -> DataInfo {

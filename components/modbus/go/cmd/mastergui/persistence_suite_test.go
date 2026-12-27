@@ -130,6 +130,56 @@ func TestSuiteRejectsUnsupportedSQLiteProjectVersion(t *testing.T) {
 	}
 }
 
+func TestAddScanGroupsValidatesDeduplicatesAndRollsBack(t *testing.T) {
+	t.Setenv("SIMLAB_DATA_DIR", t.TempDir())
+	a := persistedApp(t)
+	settings := masterstate.DefaultSettings()
+	settings.SlaveID = 7
+	conn, err := a.CreateConnection(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := masterstate.ScanGroup{Function: "read_input_registers", Quantity: 2, IntervalMS: 1000, Enabled: true}
+	if _, err := a.AddScanGroup(conn.ID, base); err != nil {
+		t.Fatal(err)
+	}
+	assertCount := func(app *App, want int) {
+		t.Helper()
+		groups, err := app.ListScanGroups(conn.ID)
+		if err != nil || len(groups) != want {
+			t.Fatalf("want %d groups, got %+v, %v", want, groups, err)
+		}
+	}
+	explicit, other, holding, next := base, base, base, base
+	explicit.SlaveID = &settings.SlaveID
+	eight := uint8(8)
+	other.SlaveID = &eight
+	holding.Function = "read_holding_registers"
+	next.StartAddress = 10
+	badRange, badPoint := next, next
+	badRange.Quantity = 0
+	badPoint.Points = []project.ScanPoint{{Address: 12, DataType: "uint16"}}
+	for _, bad := range []masterstate.ScanGroup{badRange, badPoint} {
+		if n, err := a.AddScanGroups(conn.ID, []masterstate.ScanGroup{other, bad}); n != 0 || err == nil {
+			t.Fatalf("accepted invalid batch: %d, %v", n, err)
+		}
+		assertCount(a, 1)
+	}
+	stale := persistedApp(t)
+	batch := []masterstate.ScanGroup{explicit, other, holding, next, next}
+	for _, want := range []int{3, 0} {
+		if n, err := a.AddScanGroups(conn.ID, batch); n != want || err != nil {
+			t.Fatalf("want %d added, got %d, %v", want, n, err)
+		}
+	}
+	assertCount(a, 4)
+	if n, err := stale.AddScanGroups(conn.ID, batch); n != 0 || err == nil || !strings.Contains(err.Error(), "restored") {
+		t.Fatalf("expected a rolled-back conflicting batch, got %d, %v", n, err)
+	}
+	assertCount(stale, 1)
+	assertCount(persistedApp(t), 4)
+}
+
 func TestScanPointsAreScopedValidatedAndPersisted(t *testing.T) {
 	t.Setenv("SIMLAB_DATA_DIR", t.TempDir())
 	a := persistedApp(t)

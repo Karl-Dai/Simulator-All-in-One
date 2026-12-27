@@ -103,7 +103,7 @@ export async function installWailsConfigurationClose(
   const mutations = new Set([
     'Launch', 'SetFavorite', 'SetTheme', 'SetLanguage', 'SavePreferences',
     'CreateConnection', 'UpdateConnection', 'DeleteConnection',
-    'AddScanGroup', 'UpdateScanGroup', 'RemoveScanGroup', 'UpdateTransport',
+    'AddScanGroup', 'AddScanGroups', 'UpdateScanGroup', 'RemoveScanGroup', 'SetScanPoints', 'UpdateTransport',
     'AddDevice', 'UpdateDevice', 'RemoveDevice', 'AddRegister', 'UpdateRegister',
     'RemoveRegister', 'WriteRegister', 'ImportRegisters', 'SetPointMutation',
     'ClearPointMutation', 'SetDataSource', 'RemoveDataSource', 'LoadProject', 'SaveProject',

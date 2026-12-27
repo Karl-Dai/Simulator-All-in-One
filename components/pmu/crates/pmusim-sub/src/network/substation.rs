@@ -193,7 +193,7 @@ impl SubStation {
                 Ok(d) => d,
                 Err(_) => break,
             };
-            emit_event(&evt, SubEvent::RawFrame { direction: "recv".into(), hex: hex_encode(&frame_data) });
+            emit_raw_frame(&evt, "recv", &frame_data);
 
             let parsed = match parse(&frame_data, 0, 0, 0, 0) {
                 Ok(f) => f,
@@ -364,7 +364,7 @@ impl SubStation {
         if w.write_all(&raw).await.is_ok() {
             let _ = w.flush().await;
             drop(w);
-            emit_event(evt, SubEvent::RawFrame { direction: "send".into(), hex: hex_encode(&raw) });
+            emit_raw_frame(evt, "send", &raw);
             emit_event(evt, sent_event);
         }
     }
@@ -389,7 +389,7 @@ impl SubStation {
         if w.write_all(&raw).await.is_ok() {
             let _ = w.flush().await;
             drop(w);
-            emit_event(evt, SubEvent::RawFrame { direction: "send".into(), hex: hex_encode(&raw) });
+            emit_raw_frame(evt, "send", &raw);
         }
     }
 }
@@ -476,8 +476,10 @@ async fn read_frame(reader: &mut OwnedReadHalf) -> Result<Vec<u8>, String> {
     Ok(buf)
 }
 
-fn hex_encode(data: &[u8]) -> String {
-    data.iter().map(|b| format!("{b:02x}")).collect()
+fn emit_raw_frame(tx: &EventSender, direction: &str, data: &[u8]) {
+    if let Some(hex) = pmusim_core::raw_frame_hex(data) {
+        emit_event(tx, SubEvent::RawFrame { direction: direction.into(), hex });
+    }
 }
 
 fn data_frame_to_info(df: &pmusim_core::protocol::frame::DataFrame) -> DataInfo {

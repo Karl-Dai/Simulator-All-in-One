@@ -46,7 +46,11 @@ const selectedConnection = computed<ConnectionInfo | null>(
 // separate full-snapshot `get_polling_nodes` command.
 const subRows = ref<Map<string, MonitoredRow>>(new Map())
 const pollRows = ref<Map<string, MonitoredRow>>(new Map())
-const monitorSeq = new Map<string, number>()
+// The cursor belongs to the currently displayed rows, not the connection ID.
+// A new generation invalidates late replies even when switching A → B → A.
+let monitorSeq = 0
+let monitorEpoch = 0
+let pollingEpoch: number | undefined
 
 const monitoredRows = computed<Map<string, MonitoredRow>>(() => {
   const merged = new Map<string, MonitoredRow>(subRows.value)
@@ -121,10 +125,7 @@ async function refreshConnections(): Promise<void> {
     const list = await invoke<ConnectionInfo[]>('list_connections')
     connections.value = list
     if (selectedConnectionId.value && !list.some((c) => c.id === selectedConnectionId.value)) {
-      selectedConnectionId.value = null
-      selectedNodeId.value = null
-      subRows.value = new Map()
-      pollRows.value = new Map()
+      selectConnection(null)
     }
     if (historyTarget.value && !list.some((c) => c.id === historyTarget.value!.connection_id)) {
       historyTarget.value = null
@@ -153,11 +154,19 @@ async function refreshPersistenceStatus(): Promise<void> {
 }
 
 function selectConnection(id: string | null): void {
+  if (id === selectedConnectionId.value) return
   selectedConnectionId.value = id
   selectedNodeId.value = null
   subRows.value = new Map()
   pollRows.value = new Map()
-  void pollMonitor()
+  restartMonitor(id)
+}
+
+function restartMonitor(id: string | null) {
+  if (id !== selectedConnectionId.value) return
+  monitorEpoch++
+  monitorSeq = 0
+  if (id) void pollMonitor()
 }
 
 function selectNode(id: string | null): void {
@@ -171,22 +180,17 @@ function applyConnectionState(id: string, state: string): void {
 
 async function connect(connId: string): Promise<void> {
   await invoke('connect', { connectionId: connId })
-  void pollMonitor()
+  restartMonitor(connId)
 }
 
 async function disconnect(connId: string): Promise<void> {
   await invoke('disconnect', { connectionId: connId })
+  restartMonitor(connId)
 }
 
 async function deleteConnection(connId: string): Promise<void> {
   await invoke('delete_connection', { connectionId: connId })
-  monitorSeq.delete(connId)
-  if (selectedConnectionId.value === connId) {
-    selectedConnectionId.value = null
-    selectedNodeId.value = null
-    subRows.value = new Map()
-    pollRows.value = new Map()
-  }
+  if (selectedConnectionId.value === connId) selectConnection(null)
   if (historyTarget.value?.connection_id === connId) {
     historyTarget.value = null
     if (activeTab.value === 'history') activeTab.value = 'data'
@@ -202,11 +206,7 @@ async function createConnection(request: CreateConnectionRequest): Promise<Conne
 
 async function loadProject(path: string): Promise<void> {
   await invoke('load_project', { path })
-  monitorSeq.clear()
-  selectedConnectionId.value = null
-  selectedNodeId.value = null
-  subRows.value = new Map()
-  pollRows.value = new Map()
+  selectConnection(null)
   activeTab.value = 'data'
   historyTarget.value = null
   await Promise.all([refreshConnections(), refreshGroups()])
@@ -224,24 +224,22 @@ async function renameConnection(connId: string, name: string): Promise<void> {
 
 async function addMonitoredNodes(connId: string, nodes: MonitoredNodeReq[]): Promise<void> {
   await invoke('add_monitored_nodes', { connectionId: connId, nodes })
-  monitorSeq.set(connId, 0)
-  void pollMonitor()
+  restartMonitor(connId)
 }
 
 async function addVariablesUnderNode(connId: string, request: AddVariablesUnderNodeRequest): Promise<void> {
   await invoke('add_variables_under_node', { connectionId: connId, request })
-  monitorSeq.set(connId, 0)
-  void pollMonitor()
+  restartMonitor(connId)
 }
 
 async function removeMonitoredNodes(connId: string, nodeIds: string[]): Promise<void> {
   await invoke('remove_monitored_nodes', { connectionId: connId, nodeIds })
+  if (connId !== selectedConnectionId.value) return
   for (const id of nodeIds) {
     subRows.value.delete(id)
     pollRows.value.delete(id)
   }
-  monitorSeq.set(connId, 0)
-  void pollMonitor()
+  restartMonitor(connId)
 }
 
 async function createGroup(name: string): Promise<void> {
@@ -271,37 +269,36 @@ function setActiveTab(tab: CentralTab): void {
 
 async function pollMonitor(): Promise<void> {
   const connId = selectedConnectionId.value
-  if (!connId) {
-    if (subRows.value.size > 0 || pollRows.value.size > 0) {
-      subRows.value = new Map()
-      pollRows.value = new Map()
-    }
-    return
-  }
-  const captured = connId
-
+  const epoch = monitorEpoch
+  if (!connId || pollingEpoch === epoch) return
+  pollingEpoch = epoch
   try {
-    const snap = await invoke<MonitoredSnapshot>('get_monitored_nodes_since', {
-      connectionId: connId,
-      seq: monitorSeq.get(connId) ?? 0,
-    })
-    if (captured !== selectedConnectionId.value) return
-    if (snap.full) {
-      subRows.value = new Map(snap.nodes.map((n): [string, MonitoredRow] => [n.node_id, n]))
-    } else {
-      for (const n of snap.nodes) subRows.value.set(n.node_id, n)
-    }
-    monitorSeq.set(connId, snap.seq)
-  } catch {
-    // Not connected yet, or the connection was removed.
-  }
+    const [subscription, polling] = await Promise.allSettled([
+      invoke<MonitoredSnapshot>('get_monitored_nodes_since', { connectionId: connId, seq: monitorSeq }),
+      invoke<MonitoredRow[]>('get_polling_nodes', { connectionId: connId }),
+    ])
+    if (epoch !== monitorEpoch) return
 
-  try {
-    const polls = await invoke<MonitoredRow[]>('get_polling_nodes', { connectionId: connId })
-    if (captured !== selectedConnectionId.value) return
-    pollRows.value = new Map(polls.map((n): [string, MonitoredRow] => [n.node_id, n]))
-  } catch {
-    // Same as above.
+    // A disconnected source may fail independently of the other one.
+    if (subscription.status === 'fulfilled') {
+      const snap = subscription.value
+      if (!snap.full && snap.seq < monitorSeq) {
+        // The subscription manager was recreated. Request its baseline next.
+        monitorSeq = 0
+      } else {
+        if (snap.full) {
+          subRows.value = new Map(snap.nodes.map(n => [n.node_id, n]))
+        } else {
+          for (const n of snap.nodes) subRows.value.set(n.node_id, n)
+        }
+        monitorSeq = snap.seq
+      }
+    }
+    if (polling.status === 'fulfilled' && (polling.value.length || pollRows.value.size)) {
+      pollRows.value = new Map(polling.value.map(n => [n.node_id, n]))
+    }
+  } finally {
+    if (pollingEpoch === epoch) pollingEpoch = undefined
   }
 }
 
@@ -323,6 +320,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  monitorEpoch++
   window.removeEventListener('resize', handleWindowResize)
   unlistenConnState?.()
   if (persistenceTimer !== null) clearInterval(persistenceTimer)

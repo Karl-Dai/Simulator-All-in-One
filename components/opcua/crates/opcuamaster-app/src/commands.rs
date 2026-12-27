@@ -392,8 +392,13 @@ async fn get_session(state: &AppState, conn_id: &str) -> Result<Arc<OpcUaSession
 async fn add_monitored_core(
     state: &AppState,
     conn_id: &str,
-    nodes: Vec<MonitoredNode>,
+    mut nodes: Vec<MonitoredNode>,
 ) -> Result<(), String> {
+    // A node has one access mode. Keep the last entry in an imported batch.
+    let mut ids = std::collections::HashSet::new();
+    nodes.reverse();
+    nodes.retain(|node| ids.insert(node.node_id.clone()));
+    nodes.reverse();
     for node in &nodes {
         let valid = match node.access_mode {
             AccessMode::Subscription { interval_ms } => {
@@ -414,15 +419,10 @@ async fn add_monitored_core(
         {
             let mut conns = state.connections.write().map_err(|e| e.to_string())?;
             let entry = conns.get_mut(conn_id).ok_or("Connection not found")?;
-            let ids: Vec<_> = sub_nodes
-                .iter()
-                .chain(&poll_nodes)
-                .map(|n| &n.node_id)
-                .collect();
             entry
                 .pending_subscriptions
-                .retain(|n| !ids.contains(&&n.node_id));
-            entry.pending_polling.retain(|n| !ids.contains(&&n.node_id));
+                .retain(|n| !ids.contains(&n.node_id));
+            entry.pending_polling.retain(|n| !ids.contains(&n.node_id));
             entry.pending_subscriptions.extend(sub_nodes.clone());
             entry.pending_polling.extend(poll_nodes.clone());
         }
@@ -443,7 +443,17 @@ async fn add_monitored_core(
         let guard = session_holder.read().await;
         guard.clone()
     };
+    if !poll_nodes.is_empty() {
+        let ids: Vec<_> = poll_nodes.iter().map(|node| node.node_id.clone()).collect();
+        sub_mgr
+            .remove_nodes(&ids)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
     if !sub_nodes.is_empty() {
+        for node in &sub_nodes {
+            poll_mgr.remove_polling_node(&node.node_id).await;
+        }
         sub_mgr
             .add_nodes(sub_nodes, session.as_ref())
             .await
@@ -463,8 +473,7 @@ async fn add_monitored_core(
 }
 
 /// Re-create subscription monitored items and restart polling tasks after a
-/// (re)connect. Idempotent: remove_nodes clears stale local tracking first,
-/// then add_nodes re-inserts; add_polling_node aborts+replaces existing tasks.
+/// (re)connect. Both managers reconcile nodes with the current session.
 async fn restore_monitoring(conn_id: &str, state: &AppState) {
     let (sub_nodes, poll_nodes, sub_mgr, poll_mgr, session_holder) = {
         let conns = match state.connections.read() {
@@ -491,9 +500,6 @@ async fn restore_monitoring(conn_id: &str, state: &AppState) {
         poll_nodes.len(),
         conn_id
     );
-
-    let ids: Vec<String> = sub_nodes.iter().map(|n| n.node_id.clone()).collect();
-    let _ = sub_mgr.remove_nodes(&ids).await;
 
     let session = {
         let guard = session_holder.read().await;
@@ -1205,13 +1211,19 @@ pub(crate) async fn get_monitored_nodes_since_impl(
         let entry = conns.get(connection_id).ok_or("Connection not found")?;
         (
             entry.subscription_mgr.clone(),
-            entry.pending_subscriptions.clone(),
+            if seq == 0 {
+                entry.pending_subscriptions.clone()
+            } else {
+                Vec::new()
+            },
         )
     };
 
     let current_seq = sub_mgr.get_update_seq().await;
     let (nodes, full) = if seq == 0 {
         (sub_mgr.get_monitored_nodes().await, true)
+    } else if seq >= current_seq {
+        (Vec::new(), false)
     } else {
         (sub_mgr.get_monitored_nodes_since(seq).await, false)
     };
@@ -1762,7 +1774,13 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    const TEST_PORT: u16 = 49501;
+    fn loopback_port() -> u16 {
+        std::net::TcpListener::bind(("127.0.0.1", 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port()
+    }
 
     fn test_connection_request() -> CreateConnectionRequest {
         CreateConnectionRequest {
@@ -2027,14 +2045,14 @@ mod tests {
         ]
     }
 
-    async fn run_master_scenario() -> Result<(), String> {
+    async fn run_master_scenario(port: u16) -> Result<(), String> {
         let state = AppState::new();
 
         let conn = create_connection_impl(
             &state,
             CreateConnectionRequest {
                 name: "e2e".into(),
-                endpoint_url: format!("opc.tcp://127.0.0.1:{TEST_PORT}"),
+                endpoint_url: format!("opc.tcp://127.0.0.1:{port}"),
                 security_policy: "None".into(),
                 security_mode: "None".into(),
                 auth: AuthRequest::Anonymous,
@@ -2198,6 +2216,32 @@ mod tests {
             "logs should include a connection.* lifecycle entry",
         )?;
 
+        // Switching modes must retire the other live source, even when the
+        // configuration already hides it from the frontend's merged snapshot.
+        let session = get_session(&state, &conn.id).await?;
+        let sid = session
+            .subscription_state()
+            .lock()
+            .subscription_ids()
+            .unwrap()[0];
+        let poll_mgr = state.connections.read().unwrap()[&conn.id]
+            .polling_mgr
+            .clone();
+        for (mode, expected_subs, expected_polls) in [("Polling", 0, 2), ("Subscription", 1, 1)] {
+            let request = MonitoredNodeReq {
+                node_id: "ns=2;s=Demo.Sine".into(),
+                display_name: "Sine".into(),
+                data_type: Some("Double".into()),
+                access_mode: mode.into(),
+                interval_ms: 100.0,
+                filter: None,
+            };
+            add_monitored_nodes_impl(&state, &conn.id, vec![request.clone(), request]).await?;
+            let (items, _) = session.call_get_monitored_items(sid).await.unwrap();
+            assert_eq!(items.len(), expected_subs);
+            assert_eq!(poll_mgr.get_polling_nodes().await.len(), expected_polls);
+        }
+
         disconnect_impl(&state, &conn.id).await?;
         let infos = list_connections_impl(&state).await?;
         ensure(
@@ -2213,8 +2257,9 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn e2e_restored_workspace_resumes_subscription_and_polling() {
         let server = Arc::new(OpcUaServer::new());
+        let port = loopback_port();
         server
-            .start(&server_config(TEST_PORT + 1), &e2e_folders(), &e2e_nodes())
+            .start(&server_config(port), &e2e_folders(), &e2e_nodes())
             .await
             .unwrap();
         let dir = std::env::temp_dir().join(format!("opcua-restart-{}", Uuid::new_v4()));
@@ -2222,7 +2267,7 @@ mod tests {
         let original = AppState::new();
         original.initialize_persistence(path.clone()).unwrap();
         let mut request = test_connection_request();
-        request.endpoint_url = format!("opc.tcp://127.0.0.1:{}", TEST_PORT + 1);
+        request.endpoint_url = format!("opc.tcp://127.0.0.1:{port}");
         let conn = create_connection_impl(&original, request).unwrap();
         add_monitored_nodes_impl(
             &original,
@@ -2291,12 +2336,13 @@ mod tests {
         .try_init();
 
         let server = Arc::new(OpcUaServer::new());
+        let port = loopback_port();
         server
-            .start(&server_config(TEST_PORT), &e2e_folders(), &e2e_nodes())
+            .start(&server_config(port), &e2e_folders(), &e2e_nodes())
             .await
             .expect("server start");
 
-        let outcome = run_master_scenario().await;
+        let outcome = run_master_scenario(port).await;
         let stop_result = server.stop().await;
 
         if let Err(e) = outcome {
@@ -2364,6 +2410,36 @@ mod suite_persistence_tests {
             .path()
             .join("opcua-master/last-session.opcuaproj")
             .exists());
+    }
+    #[tokio::test]
+    async fn failed_mode_change_keeps_the_saved_and_active_polling_node() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new();
+        initialize(&state, dir.path());
+        let id = create_connection_impl(&state, request("Original"))
+            .unwrap()
+            .id;
+        let mut node = MonitoredNode::new(
+            "ns=2;s=Demo.Sine".into(),
+            "Sine".into(),
+            String::new(),
+            "Double".into(),
+        );
+        node.access_mode = AccessMode::Polling { interval_ms: 1000 };
+        add_monitored_core(&state, &id, vec![node.clone()])
+            .await
+            .unwrap();
+        let newer = AppState::new();
+        initialize(&newer, dir.path());
+        rename_connection_impl(&newer, &id, "Newer").unwrap();
+
+        node.access_mode = AccessMode::Subscription { interval_ms: 100.0 };
+        assert!(add_monitored_core(&state, &id, vec![node]).await.is_err());
+        let entry = state.connections.read().unwrap()[&id].clone();
+        assert!(entry.pending_subscriptions.is_empty());
+        assert_eq!(entry.pending_polling.len(), 1);
+        assert_eq!(entry.polling_mgr.get_polling_nodes().await.len(), 1);
+        entry.polling_mgr.stop_all().await;
     }
     #[tokio::test]
     async fn stale_write_rolls_back_exact_connection_runtime_and_group_changes() {

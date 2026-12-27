@@ -86,7 +86,7 @@ async fn wait_sub_event<F: FnMut(&SubEvent) -> bool>(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn v3_master_drives_substation_to_streaming() {
-    let (mut sub, _sub_rx, mgmt_port) = spawn_substation(ProtocolVersion::V3).await;
+    let (mut sub, mut sub_rx, mgmt_port) = spawn_substation(ProtocolVersion::V3).await;
 
     let (m_tx, mut m_rx) = mpsc::unbounded_channel::<PmuEvent>();
     let mut master = MasterStation::new(m_tx, 0, 30.0, ProtocolVersion::V3);
@@ -104,7 +104,21 @@ async fn v3_master_drives_substation_to_streaming() {
 
     master.auto_handshake(tmp, Some(100)).await.unwrap();
 
-    let cfg1 = wait_master_event(&mut m_rx, |e| matches!(e, PmuEvent::Cfg1Received { .. })).await;
+    // The handshake exchanges real frames in both directions. Diagnostic
+    // capture must not affect the normal configuration or data events.
+    let capture = std::env::var("SAIO_PMU_RAW_FRAMES").as_deref() == Ok("1");
+    let mut master_raw = false;
+    let cfg1 = wait_master_event(&mut m_rx, |e| {
+        master_raw |= matches!(e, PmuEvent::RawFrame { hex, .. } if !hex.is_empty());
+        matches!(e, PmuEvent::Cfg1Received { .. })
+    }).await;
+    let mut sub_raw = false;
+    wait_sub_event(&mut sub_rx, |e| {
+        sub_raw |= matches!(e, SubEvent::RawFrame { hex, .. } if !hex.is_empty());
+        matches!(e, SubEvent::Cfg1Sent)
+    }).await;
+    assert_eq!(master_raw, capture);
+    assert_eq!(sub_raw, capture);
     if let PmuEvent::Cfg1Received { idcode, cfg } = cfg1 {
         assert_eq!(idcode, IDCODE);
         assert_eq!(cfg.stn, STN);

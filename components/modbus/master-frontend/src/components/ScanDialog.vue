@@ -16,7 +16,7 @@ const autoAddGroups = ref(false), error = ref(''), addedMessage = ref('')
 const slaveScanTimeout = ref(500), slaveStartId = ref(1), slaveEndId = ref(247)
 const slaveProgress = ref({ CurrentID: 0, Completed: 0, Total: 247, FoundIDs: [] as number[] })
 const slaveScanDone = ref(false), slaveCancelled = ref(false)
-const regSlaveID = ref(selectedGroup.value?.SlaveID ?? 1), defaultSlaveID = ref(1)
+const regSlaveID = ref(selectedGroup.value?.SlaveID ?? 1)
 const regFunction = ref(selectedGroup.value?.Function ?? 'read_holding_registers')
 const regStartAddr = ref(selectedGroup.value?.StartAddress ?? 0), regEndAddr = ref(selectedGroup.value ? selectedGroup.value.StartAddress + selectedGroup.value.Quantity - 1 : 99)
 const regChunkSize = ref(10), regTimeout = ref(1000)
@@ -61,7 +61,6 @@ onMounted(async () => {
  try {
   const settings = await App.GetSettings(connectionID)
   if (disposed) return
-  defaultSlaveID.value = settings.SlaveID
   regSlaveID.value = selectedGroup.value?.SlaveID ?? settings.SlaveID
  } catch (cause) { report(cause) }
  finally { if (!disposed) loading.value = false }
@@ -122,12 +121,16 @@ async function addRegisterGroups() {
  for (const address of addresses) { const last = ranges.at(-1); if (last && address === last.start + last.count && last.count < 65535) last.count++; else ranges.push({ start: address, count: 1 }) }
  adding.value = true; stopAdding = false; error.value = ''; let count = 0
  try {
-  const existing = await App.ListScanGroups(connectionID)
-  for (const range of ranges) {
+  // Each completed batch is durable. Stop before submitting the next batch.
+  const batchSize = 512
+  for (let i = 0; i < ranges.length; i += batchSize) {
    if (disposed || stopAdding) break
-   if (existing.some(g => (g.SlaveID ?? defaultSlaveID.value) === target.slaveID && g.Function === target.fn && g.StartAddress === range.start && g.Quantity === range.count)) continue
-   await App.AddScanGroup(connectionID, { ID: '', Name: `S${target.slaveID} ${target.fn} ${range.start}-${range.start+range.count-1}`, Function: target.fn, SlaveID: target.slaveID, StartAddress: range.start, Quantity: range.count, IntervalMS: 1000, Enabled: true, IsPolling: false })
-   count++
+   const groups = ranges.slice(i, i + batchSize).map(range => ({
+    ID: '', Name: `S${target.slaveID} ${target.fn} ${range.start}-${range.start+range.count-1}`,
+    Function: target.fn, SlaveID: target.slaveID, StartAddress: range.start, Quantity: range.count,
+    IntervalMS: 1000, Enabled: true, IsPolling: false,
+   }))
+   count += await App.AddScanGroups(connectionID, groups)
   }
   if (!disposed) addedMessage.value = t('scanDialog.addedGroups', { count })
  } catch (cause) { report(cause) }

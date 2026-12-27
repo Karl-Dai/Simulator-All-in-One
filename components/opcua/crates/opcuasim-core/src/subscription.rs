@@ -1,14 +1,15 @@
 use log::info;
-use std::collections::HashMap;
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Weak};
 use std::time::Duration;
-use tokio::sync::RwLock;
+use tokio::sync::{Mutex, RwLock};
 
 use opcua_client::{DataChangeCallback, EventCallback, Session};
 use opcua_types::{
     AttributeId, ContentFilter, DataChangeFilter, DataChangeTrigger, EventFilter, ExtensionObject,
     MonitoredItemCreateRequest, MonitoringMode, MonitoringParameters, NodeId, NumericRange,
-    ObjectTypeId, QualifiedName, ReadValueId, SimpleAttributeOperand, TimestampsToReturn,
+    ObjectTypeId, QualifiedName, ReadValueId, SimpleAttributeOperand, StatusCode,
+    TimestampsToReturn,
 };
 
 use crate::error::OpcUaSimError;
@@ -16,11 +17,101 @@ use crate::events::{EventItem, EventLog};
 use crate::node::{DataChangeFilterCfg, DataChangeTriggerKind, DeadbandKind, MonitoredNode};
 use crate::output::DataChangeItem;
 
+struct ItemHandle {
+    client: u32,
+    server: u32,
+}
+
+#[derive(Default)]
+struct DataSubscription {
+    session: Weak<Session>,
+    id: Option<u32>,
+    items: HashMap<String, ItemHandle>,
+}
+
+impl DataSubscription {
+    // async-opcua can recreate subscriptions on the same Session after a
+    // transport reconnect. Only the client handles survive that operation.
+    fn refresh(&mut self, session: &Arc<Session>) {
+        if !self.session.ptr_eq(&Arc::downgrade(session)) {
+            *self = Self {
+                session: Arc::downgrade(session),
+                ..Self::default()
+            };
+            return;
+        }
+        let state = session.subscription_state().lock();
+        let mut ids = HashMap::new();
+        for sid in state.subscription_ids().unwrap_or_default() {
+            if let Some(sub) = state.get(sid) {
+                for item in sub.monitored_items() {
+                    ids.insert(item.client_handle(), (sid, item.id()));
+                }
+            }
+        }
+        for item in self.items.values_mut() {
+            if let Some(&(sid, server)) = ids.get(&item.client) {
+                self.id = Some(sid);
+                item.server = server;
+            }
+        }
+        if self.id.is_some_and(|sid| !state.subscription_exists(sid)) {
+            self.id = None;
+            self.items.clear();
+        }
+    }
+
+    async fn delete(&mut self, session: &Session, nodes: &[String]) -> Result<(), OpcUaSimError> {
+        let Some(sid) = self.id else { return Ok(()) };
+        let mut seen = HashSet::new();
+        let (names, ids): (Vec<_>, Vec<_>) = nodes
+            .iter()
+            .filter_map(|name| Some((name, self.items.get(name)?.server)))
+            .filter(|(_, id)| seen.insert(*id))
+            .unzip();
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let statuses = match session.delete_monitored_items(sid, &ids).await {
+            Ok(statuses) => statuses,
+            Err(StatusCode::BadSubscriptionIdInvalid) => {
+                self.id = None;
+                self.items.clear();
+                return Ok(());
+            }
+            Err(e) => {
+                return Err(OpcUaSimError::SubscriptionError(format!(
+                    "Delete monitored items failed: {e}"
+                )))
+            }
+        };
+        // The SDK removes even rejected IDs from its cache. Keep those IDs
+        // here so a failed delete can be retried without creating duplicates.
+        let mut failures = Vec::new();
+        for (i, name) in names.into_iter().enumerate() {
+            let status = statuses
+                .get(i)
+                .copied()
+                .unwrap_or(StatusCode::BadUnexpectedError);
+            if status.is_good() || status == StatusCode::BadMonitoredItemIdInvalid {
+                self.items.remove(name);
+            } else {
+                failures.push(format!("{name}: {status}"));
+            }
+        }
+        if !failures.is_empty() {
+            return Err(OpcUaSimError::SubscriptionError(failures.join(", ")));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone)]
 pub struct SubscriptionManager {
     monitored_items: Arc<RwLock<HashMap<String, MonitoredNode>>>,
     update_seq: Arc<RwLock<u64>>,
-    subscription_id: Arc<RwLock<Option<u32>>>,
+    // Serialize lifecycle changes, independently of the data-change callback.
+    data: Arc<Mutex<DataSubscription>>,
     event_subscription_id: Arc<RwLock<Option<u32>>>,
     event_log: Arc<RwLock<Option<Arc<EventLog>>>>,
 }
@@ -30,7 +121,7 @@ impl SubscriptionManager {
         Self {
             monitored_items: Arc::new(RwLock::new(HashMap::new())),
             update_seq: Arc::new(RwLock::new(0)),
-            subscription_id: Arc::new(RwLock::new(None)),
+            data: Arc::default(),
             event_subscription_id: Arc::new(RwLock::new(None)),
             event_log: Arc::new(RwLock::new(None)),
         }
@@ -169,10 +260,7 @@ impl SubscriptionManager {
     /// already deleted the server-side subscriptions — prevents
     /// stale-id early returns on reconnect.
     pub async fn on_disconnect(&self) {
-        {
-            let mut sid = self.subscription_id.write().await;
-            *sid = None;
-        }
+        *self.data.lock().await = DataSubscription::default();
         {
             let mut eid = self.event_subscription_id.write().await;
             *eid = None;
@@ -203,108 +291,129 @@ impl SubscriptionManager {
         nodes: Vec<MonitoredNode>,
         session: Option<&Arc<Session>>,
     ) -> Result<(), OpcUaSimError> {
-        // Insert into local tracking
+        let mut data = self.data.lock().await;
+        let mut seen = HashSet::new();
+        let mut nodes: Vec<_> = nodes
+            .into_iter()
+            .rev()
+            .filter(|n| {
+                matches!(n.access_mode, crate::node::AccessMode::Subscription { .. })
+                    && seen.insert(n.node_id.clone())
+            })
+            .collect();
+        nodes.reverse();
+        if nodes.is_empty() {
+            return Ok(());
+        }
+
+        if let Some(session) = session {
+            data.refresh(session);
+            // Re-adding the same node should not allocate a second server item.
+            // Replace changed sampling/filter settings, keeping the others live.
+            let replacements = {
+                let current = self.monitored_items.read().await;
+                nodes
+                    .iter()
+                    .filter(|node| {
+                        data.items.contains_key(&node.node_id)
+                            && !current.get(&node.node_id).is_some_and(|old| {
+                                old.access_mode == node.access_mode && old.filter == node.filter
+                            })
+                    })
+                    .map(|n| n.node_id.clone())
+                    .collect::<Vec<_>>()
+            };
+            data.delete(session, &replacements).await?;
+        }
         {
             let mut items = self.monitored_items.write().await;
             for node in &nodes {
-                if matches!(node.access_mode, crate::node::AccessMode::Polling { .. }) {
-                    continue;
-                }
-                info!("Adding subscription for node: {}", node.node_id);
                 items.insert(node.node_id.clone(), node.clone());
             }
         }
-
-        // If we have a session, create actual OPC UA monitored items
-        if let Some(session) = session {
-            let sub_id = self.ensure_subscription(session).await?;
-
-            let items_to_create: Vec<MonitoredItemCreateRequest> = nodes
-                .iter()
-                .filter_map(|n| {
-                    let nid: NodeId = n.node_id.parse().ok()?;
-                    let interval_ms = match &n.access_mode {
-                        crate::node::AccessMode::Subscription { interval_ms } => *interval_ms,
-                        crate::node::AccessMode::Polling { .. } => return None, // polling handled by PollingManager
-                    };
-                    let filter_obj = n
+        let Some(session) = session else {
+            return Ok(());
+        };
+        let mut requests = Vec::new();
+        let mut names = Vec::new();
+        for node in &nodes {
+            if data.items.contains_key(&node.node_id) {
+                continue;
+            }
+            let crate::node::AccessMode::Subscription { interval_ms } = node.access_mode else {
+                continue;
+            };
+            let nid = node.node_id.parse::<NodeId>().map_err(|_| {
+                OpcUaSimError::SubscriptionError(format!("Invalid node ID: {}", node.node_id))
+            })?;
+            names.push(&node.node_id);
+            requests.push(MonitoredItemCreateRequest {
+                item_to_monitor: ReadValueId::new(nid, AttributeId::Value),
+                monitoring_mode: MonitoringMode::Reporting,
+                requested_parameters: MonitoringParameters {
+                    client_handle: 0,
+                    sampling_interval: interval_ms,
+                    filter: node
                         .filter
                         .as_ref()
                         .map(filter_cfg_to_extension_object)
-                        .unwrap_or_else(ExtensionObject::null);
-                    Some(MonitoredItemCreateRequest {
-                        item_to_monitor: ReadValueId {
-                            node_id: nid,
-                            attribute_id: AttributeId::Value as u32,
-                            index_range: NumericRange::None,
-                            data_encoding: QualifiedName::null(),
-                        },
-                        monitoring_mode: MonitoringMode::Reporting,
-                        requested_parameters: MonitoringParameters {
-                            client_handle: 0,
-                            sampling_interval: interval_ms,
-                            filter: filter_obj,
-                            queue_size: 1,
-                            discard_oldest: true,
-                        },
-                    })
-                })
-                .collect();
-
-            if !items_to_create.is_empty() {
-                match session
-                    .create_monitored_items(
-                        sub_id,
-                        TimestampsToReturn::Both,
-                        items_to_create.clone(),
-                    )
-                    .await
-                {
-                    Ok(_) => {}
-                    Err(e) => {
-                        // If subscription ID is invalid (e.g. after reconnect), recreate it
-                        let err_str = format!("{}", e);
-                        if err_str.contains("BadSubscriptionIdInvalid") {
-                            info!("Subscription {} invalid, recreating...", sub_id);
-                            self.reset_subscription_id().await;
-                            let new_sub_id = self.ensure_subscription(session).await?;
-                            session
-                                .create_monitored_items(
-                                    new_sub_id,
-                                    TimestampsToReturn::Both,
-                                    items_to_create,
-                                )
-                                .await
-                                .map_err(|e2| {
-                                    OpcUaSimError::SubscriptionError(format!(
-                                        "Retry create monitored items failed: {}",
-                                        e2
-                                    ))
-                                })?;
-                        } else {
-                            return Err(OpcUaSimError::SubscriptionError(format!(
-                                "Create monitored items failed: {}",
-                                e
-                            )));
-                        }
-                    }
-                }
-            }
-
-            // Do an initial read to populate values immediately (don't wait for data change)
-            self.initial_read(session, &nodes).await;
+                        .unwrap_or_else(ExtensionObject::null),
+                    queue_size: 1,
+                    discard_oldest: true,
+                },
+            });
         }
 
+        let mut failures = Vec::new();
+        if !requests.is_empty() {
+            let sid = self.ensure_subscription(session, &mut data).await?;
+            let results = match session
+                .create_monitored_items(sid, TimestampsToReturn::Both, requests.clone())
+                .await
+            {
+                Err(StatusCode::BadSubscriptionIdInvalid) => {
+                    data.id = None;
+                    data.items.clear();
+                    let sid = self.ensure_subscription(session, &mut data).await?;
+                    session
+                        .create_monitored_items(sid, TimestampsToReturn::Both, requests)
+                        .await
+                }
+                result => result,
+            }
+            .map_err(|e| {
+                OpcUaSimError::SubscriptionError(format!("Create monitored items failed: {e}"))
+            })?;
+            for (name, item) in names.into_iter().zip(results) {
+                let status = item.result.status_code;
+                if status.is_good() {
+                    data.items.insert(
+                        name.clone(),
+                        ItemHandle {
+                            client: item.requested_parameters.client_handle,
+                            server: item.result.monitored_item_id,
+                        },
+                    );
+                } else {
+                    failures.push(format!("{name}: {status}"));
+                }
+            }
+        }
+
+        self.initial_read(session, &nodes).await;
+        if !failures.is_empty() {
+            return Err(OpcUaSimError::SubscriptionError(failures.join(", ")));
+        }
         Ok(())
     }
 
-    /// Ensure a subscription exists, creating one if needed.
-    async fn ensure_subscription(&self, session: &Arc<Session>) -> Result<u32, OpcUaSimError> {
-        {
-            let sub_id = self.subscription_id.read().await;
-            if let Some(id) = *sub_id {
-                return Ok(id);
-            }
+    async fn ensure_subscription(
+        &self,
+        session: &Arc<Session>,
+        data: &mut DataSubscription,
+    ) -> Result<u32, OpcUaSimError> {
+        if let Some(id) = data.id {
+            return Ok(id);
         }
 
         // Create the subscription with a DataChangeCallback that feeds into our apply_data_changes
@@ -375,10 +484,7 @@ impl SubscriptionManager {
                 OpcUaSimError::SubscriptionError(format!("Create subscription failed: {}", e))
             })?;
 
-        {
-            let mut sid = self.subscription_id.write().await;
-            *sid = Some(sub_id);
-        }
+        data.id = Some(sub_id);
 
         info!("Created OPC UA subscription with id: {}", sub_id);
         Ok(sub_id)
@@ -397,9 +503,6 @@ impl SubscriptionManager {
             }
         }
 
-        let mut items = self.monitored_items.write().await;
-        let mut seq = self.update_seq.write().await;
-
         for batch in valid_nodes.chunks(BATCH_SIZE) {
             let read_ids: Vec<ReadValueId> = batch
                 .iter()
@@ -413,7 +516,11 @@ impl SubscriptionManager {
                 })
                 .collect();
 
-            match session.read(&read_ids, TimestampsToReturn::Both, 0.0).await {
+            let read_seq = self.get_update_seq().await;
+            let result = session.read(&read_ids, TimestampsToReturn::Both, 0.0).await;
+            let mut items = self.monitored_items.write().await;
+            let mut seq = self.update_seq.write().await;
+            match result {
                 Ok(values) => {
                     for (batch_idx, (node_idx, _)) in batch.iter().enumerate() {
                         let dt_dv = values.get(batch_idx * ATTRS_PER_NODE);
@@ -460,9 +567,16 @@ impl SubscriptionManager {
                         if let Some(n) = items.get_mut(&nodes[*node_idx].node_id) {
                             *seq += 1;
                             n.data_type = data_type;
+                            n.user_access_level = user_access_level;
+                            // A notification may have arrived during the read.
+                            // Publish the metadata without rolling its value back.
+                            let updated_during_read = n.update_seq > read_seq;
+                            n.update_seq = *seq;
+                            if updated_during_read {
+                                continue;
+                            }
                             n.timestamp = source_ts;
                             n.server_timestamp = server_ts;
-                            n.user_access_level = user_access_level;
                             if is_value_ok {
                                 n.value = value;
                                 n.quality = Some(quality.unwrap_or_else(|| "Good".to_string()));
@@ -470,15 +584,17 @@ impl SubscriptionManager {
                                 n.value = None;
                                 n.quality = Some("N/A".to_string());
                             }
-                            n.update_seq = *seq;
                         }
                     }
                     info!("Batch read completed: {} nodes", batch.len());
                 }
                 Err(e) => {
-                    // Mark all nodes in this batch as failed
+                    // Keep notifications received while this read was pending.
                     for (node_idx, _) in batch {
                         if let Some(n) = items.get_mut(&nodes[*node_idx].node_id) {
+                            if n.update_seq > read_seq {
+                                continue;
+                            }
                             *seq += 1;
                             n.quality = Some(format!("ReadError: {}", e));
                             n.update_seq = *seq;
@@ -495,13 +611,14 @@ impl SubscriptionManager {
         );
     }
 
-    /// Reset the subscription ID (e.g. after reconnect)
-    async fn reset_subscription_id(&self) {
-        let mut sid = self.subscription_id.write().await;
-        *sid = None;
-    }
-
     pub async fn remove_nodes(&self, node_ids: &[String]) -> Result<(), OpcUaSimError> {
+        let mut data = self.data.lock().await;
+        if let Some(session) = data.session.upgrade() {
+            data.refresh(&session);
+            data.delete(&session, node_ids).await?;
+        } else {
+            *data = DataSubscription::default();
+        }
         let mut items = self.monitored_items.write().await;
         for id in node_ids {
             items.remove(id);

@@ -195,16 +195,21 @@ describe('station menus', () => {
     await key('o', { ctrlKey: true })
     await key('o', { ctrlKey: true })
     expect(openDialog).toHaveBeenCalledTimes(1)
-    finishOpen('/projects/菜单重构.modbusproj')
+    // Legacy projects are import-only in the suite. Exercise Save with its native format.
+    const extension = import.meta.env.VITE_SIMLAB_SUITE === '1' ? 'saioproj' : 'modbusproj'
+    const filename = `菜单重构.${extension}`
+    const path = `/projects/${filename}`
+    const copy = `/projects/copy.${extension}`
+    finishOpen(path)
     await flushPromises()
-    expect(app.LoadProject).toHaveBeenCalledWith('/projects/菜单重构.modbusproj')
-    expect(wrapper!.find('.toolbar-project-name').text()).toBe('菜单重构.modbusproj')
+    expect(app.LoadProject).toHaveBeenCalledWith(path)
+    expect(wrapper!.find('.toolbar-project-name').text()).toBe(filename)
     button('menu-file').focus()
     await key('s', { metaKey: true })
-    expect(app.SaveProject).toHaveBeenCalledWith('/projects/菜单重构.modbusproj')
-    vi.mocked(saveDialog).mockResolvedValueOnce('/projects/copy.modbusproj')
+    expect(app.SaveProject).toHaveBeenCalledWith(path)
+    vi.mocked(saveDialog).mockResolvedValueOnce(copy)
     await key('s', { ctrlKey: true, shiftKey: true })
-    expect(app.SaveProject).toHaveBeenCalledWith('/projects/copy.modbusproj')
+    expect(app.SaveProject).toHaveBeenCalledWith(copy)
     const modal = document.createElement('div')
     modal.setAttribute('aria-modal', 'true')
     document.body.append(modal)

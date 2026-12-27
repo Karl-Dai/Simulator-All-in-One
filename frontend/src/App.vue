@@ -152,7 +152,10 @@ function message(value: unknown) {
 async function refresh() {
   loading.value = true;
   try {
-    snapshot.value = await backend().Snapshot();
+    const next = await backend().Snapshot();
+    // A readiness refresh can finish after a theme, favorite or launch write.
+    if (snapshot.value) next.preferences = snapshot.value.preferences;
+    snapshot.value = next;
     if (snapshot.value.warning) notify(snapshot.value.warning);
   } catch (cause) {
     error.value = message(cause);
@@ -467,7 +470,7 @@ onMounted(refresh);
         </div>
         <div class="theme-setting">
           <div><strong>{{ t('settings.language') }}</strong></div>
-          <button class="lang-button ghost-button sl-glass" :disabled="languageBusy" :aria-busy="languageBusy" :aria-label="t('lang.aria', { label: languageLabel })" @click="cycleLanguage">{{ languageLabel }}<span>{{ languageBadge }}</span></button>
+          <button class="lang-button ghost-button sl-glass" :disabled="languageBusy || !snapshot" :aria-busy="languageBusy" :aria-label="t('lang.aria', { label: languageLabel })" @click="cycleLanguage">{{ languageLabel }}<span>{{ languageBadge }}</span></button>
         </div>
         <div class="theme-setting">
           <div>
@@ -482,7 +485,7 @@ onMounted(refresh);
                 { id: 'dark', label: t('theme.dark'), icon: Moon },
               ] as const"
               :key="option.id"
-              :disabled="themeBusy"
+              :disabled="themeBusy || !snapshot"
               :aria-busy="themeBusy"
               :aria-pressed="theme === option.id"
               :class="{ active: theme === option.id }"

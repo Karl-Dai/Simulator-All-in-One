@@ -156,6 +156,21 @@ describe("complete suite launcher", () => {
     await app.get(".empty-state button").trigger("click");
     expect(app.findAll(".launch-button")).toHaveLength(12);
   });
+  it("refreshes role readiness without reverting a concurrent favorite change", async () => {
+    const app = render();
+    await flushPromises();
+    const earlier = structuredClone(state);
+    earlier.roles.find(role => role.id === "modbus.master")!.ready = false;
+    let complete!: (value: Snapshot) => void;
+    vi.mocked(api.Snapshot).mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+    await app.get(".readiness").trigger("click");
+    await app.get('[aria-label="收藏 OPC UA 服务端"]').trigger("click");
+    await flushPromises();
+    complete(earlier);
+    await flushPromises();
+    expect(app.get('[aria-label="取消收藏 OPC UA 服务端"]')).toBeTruthy();
+    expect(app.get(".readiness").text()).toContain("11");
+  });
   it("persists the selected theme", async () => {
     const app = render();
     await flushPromises();

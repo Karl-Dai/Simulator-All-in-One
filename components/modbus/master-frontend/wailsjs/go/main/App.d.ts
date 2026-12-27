@@ -6,6 +6,8 @@ import {project} from '../models';
 
 export function AddScanGroup(arg1:string,arg2:masterstate.ScanGroup):Promise<masterstate.ScanGroup>;
 
+export function AddScanGroups(arg1:string,arg2:Array<masterstate.ScanGroup>):Promise<number>;
+
 export function CalculateCRC16(arg1:string):Promise<string>;
 
 export function CalculateLRC(arg1:string):Promise<string>;
