@@ -1,0 +1,6 @@
+cmd/*/suite-icons/
+cmd/*/wails.json
+cmd/*/build/
+cmd/*/*.syso
+frontend/public/fecbus.*.svg
+frontend/wailsjs/

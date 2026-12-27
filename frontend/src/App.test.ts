@@ -38,6 +38,8 @@ beforeEach(() => {
       ["pmu.sub", "pmu", "子站", "PmuSub"],
       ["opcua.master", "opcua", "客户端", "OPCUAMaster"],
       ["opcua.server", "opcua", "服务端", "OPCUAServer"],
+      ["fecbus.master", "fecbus", "主站", "FECbusMaster"],
+      ["fecbus.slave", "fecbus", "从站", "FECbusSlave"],
     ].map(([id, protocol, name, product]) => ({
       id,
       protocol,
@@ -70,16 +72,32 @@ afterEach(() => {
 });
 
 describe("complete suite launcher", () => {
-  it("shows twelve direct launch actions and no component download flow", async () => {
+  it("shows every direct launch action and no component download flow", async () => {
     const app = render();
     await flushPromises();
-    expect(app.findAll(".launch-button")).toHaveLength(12);
-    expect(app.text()).toContain("12 / 12 已就绪");
+    expect(app.findAll(".launch-button")).toHaveLength(14);
+    expect(app.text()).toContain("7 种协议 · 14 个角色");
+    expect(app.text()).toContain("14 / 14 已就绪");
     expect(app.findAll("a")).toHaveLength(0);
     await app.get('[aria-label="打开 Modbus 主站"]').trigger("click");
     await flushPromises();
     expect(api.Launch).toHaveBeenCalledWith("modbus.master");
     expect(app.text()).toContain("提交启动请求");
+  });
+  it.each([
+    ["zh-CN", "打开 FECbus 主站", "打开 FECbus 从站", "消防设备状态与事件联调"],
+    ["en", "Open FECbus Master", "Open FECbus Slave", "Fire equipment status & events"],
+  ] as const)("launches the FECbus roles independently in %s", async (language, master, slave, purpose) => {
+    state.preferences.language = language;
+    const app = render();
+    await flushPromises();
+    const card = app.get('[data-protocol="fecbus"]');
+    expect(card.text()).toContain(purpose);
+    await card.get(`[aria-label="${master}"]`).trigger("click");
+    await card.get(`[aria-label="${slave}"]`).trigger("click");
+    await flushPromises();
+    expect(api.Launch).toHaveBeenNthCalledWith(1, "fecbus.master");
+    expect(api.Launch).toHaveBeenNthCalledWith(2, "fecbus.slave");
   });
   it("favorites filter only the chosen role", async () => {
     const app = render();
@@ -154,7 +172,7 @@ describe("complete suite launcher", () => {
     expect(app.find(".protocol-grid").exists()).toBe(false);
     expect(app.get(".empty-state").text()).toContain("浏览全部模拟器");
     await app.get(".empty-state button").trigger("click");
-    expect(app.findAll(".launch-button")).toHaveLength(12);
+    expect(app.findAll(".launch-button")).toHaveLength(14);
   });
   it("persists the selected theme", async () => {
     const app = render();

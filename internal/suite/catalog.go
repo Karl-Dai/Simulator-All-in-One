@@ -21,6 +21,8 @@ var Roles = []Role{
 	{"pmu.sub", "pmu", "子站", "PmuSub"},
 	{"opcua.master", "opcua", "客户端", "OPCUAMaster"},
 	{"opcua.server", "opcua", "服务端", "OPCUAServer"},
+	{"fecbus.master", "fecbus", "主站", "FECbusMaster"},
+	{"fecbus.slave", "fecbus", "从站", "FECbusSlave"},
 }
 
 func FindRole(id string) (Role, bool) {

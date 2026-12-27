@@ -29,6 +29,8 @@ executable="$suite_dir/SAIO"
 if [ "${1:-}" = --component ]; then
   role="${2:-}"
   case "$role" in
+    fecbus.master) binary=FECbusMaster ;;
+    fecbus.slave) binary=FECbusSlave ;;
     modbus.master) binary=ModbusMaster ;;
     modbus.slave) binary=ModbusSlave ;;
     iec104.master) binary=iec104master-app ;;
