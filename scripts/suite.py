@@ -25,6 +25,7 @@ BUILD_TOOLS = ("node", "npm", "python", "go", "rust", "wails")
 EXPECTED_IDS = {
     "iec104.master", "iec104.slave", "modbus.master", "modbus.slave",
     "pmu.master", "pmu.sub", "opcua.master", "opcua.server",
+    "fecbus.master", "fecbus.slave",
     "iec101.master", "iec101.slave", "iec102.master", "iec102.slave",
 }
 
@@ -120,8 +121,8 @@ def read_manifest(root=ROOT):
     if not re.fullmatch(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", value["suiteVersion"]):
         raise SuiteError("The suite version must be a three-part release version")
     ids = [item["id"] for item in value["components"]]
-    if value.get("schemaVersion") != 2 or set(ids) != EXPECTED_IDS or len(ids) != 12:
-        raise SuiteError("The manifest must contain exactly the twelve supported component IDs")
+    if value.get("schemaVersion") != 2 or set(ids) != EXPECTED_IDS or len(ids) != len(EXPECTED_IDS):
+        raise SuiteError("The manifest must contain exactly the supported component IDs")
     for component in value["components"]:
         directory = root / "components" / component["repository"]
         if not directory.is_dir():
@@ -146,7 +147,8 @@ def inject_icons(root=ROOT):
     for component in manifest["components"]:
         source = root / "assets/roles" / component["id"]
         repo = root / "components" / component["repository"]
-        targets = [(source / "icon.svg", repo / component["frontend"] / "public/suite-icon.svg")]
+        icon = component["id"] + ".svg" if component["repository"] == "fecbus" else "suite-icon.svg"
+        targets = [(source / "icon.svg", repo / component["frontend"] / "public" / icon)]
         targets += [(source / name, repo / component["project"] / "suite-icons" / name) for name in sizes]
         if component["repository"] == "modbus":
             targets.append((source / "128x128.png", repo / "go/internal/suitehost/icons" / (component["id"] + ".png")))
@@ -292,6 +294,34 @@ def tauri_suite_config(source, component, version):
     return json.dumps(dict(config, version=version))
 
 
+def build_fecbus(source, component, wails_binary, env, target, arch):
+    # Both binaries embed the same Vue build. Generate only per-role Wails metadata.
+    project = source / component["project"]
+    build_dir = project / "build"
+    (build_dir / "windows").mkdir(parents=True, exist_ok=True)
+    (build_dir / "darwin").mkdir(exist_ok=True)
+    shutil.copyfile(project / "suite-icons/icon.png", build_dir / "appicon.png")
+    shutil.copyfile(project / "suite-icons/icon.ico", build_dir / "windows/icon.ico")
+    (build_dir / "darwin/Info.plist").write_bytes(plistlib.dumps({
+        "CFBundlePackageType": "APPL", "CFBundleName": component["product"],
+        "CFBundleExecutable": component["binary"], "CFBundleIdentifier": component["bundleId"],
+        "CFBundleVersion": env["SAIO_VERSION"], "CFBundleShortVersionString": env["SAIO_VERSION"],
+        "CFBundleIconFile": "iconfile", "LSMinimumSystemVersion": "13.0",
+        "NSHighResolutionCapable": True,
+    }))
+    write_json(project / "wails.json", {
+        "name": component["product"], "outputfilename": component["binary"],
+        "frontend:dir": "../../frontend",
+        "info": {"productName": component["product"], "productVersion": env["SAIO_VERSION"]},
+    })
+    args = [wails_binary, "build", "-platform", f"{target}/{arch}", "-trimpath", "-m", "-s", "-skipbindings"]
+    if target == "windows":
+        args += ["-webview2", "error"]
+    elif target == "linux":
+        args += ["-tags", "webkit2_41"]
+    run(args, cwd=project, env=env)
+
+
 def build(target, arch, root=ROOT):
     native_target(target, arch)
     assert_clean_worktree(root)
@@ -328,6 +358,13 @@ def build(target, arch, root=ROOT):
             if target == "windows":
                 args += ["-webview2", "error"]
             run(args, cwd=source, env=env)
+        elif component["repository"] == "fecbus":
+            if "fecbus" not in installed:
+                frontend = source / component["frontend"]
+                run(["npm", "ci", "--no-audit", "--no-fund"], cwd=frontend, env=env)
+                run(["npm", "run", "build"], cwd=frontend, env=env)
+                installed.add("fecbus")
+            build_fecbus(source, component, wails_binary, env, target, arch)
         else:
             frontend = source / component["frontend"]
             run(["npm", "ci", "--no-audit", "--no-fund"], cwd=frontend, env=env)
@@ -378,7 +415,7 @@ def cargo_target(source):
 
 
 def payload_executable(source, component, target, arch=None):
-    if component["repository"] == "modbus":
+    if component["repository"] in ("modbus", "fecbus"):
         folder = source / component["project"] / "build/bin"
         if target == "darwin":
             return app_entry(folder / (component["product"] + ".app"))[0]
@@ -434,7 +471,7 @@ def copy_portable(source, component, target, destination, arch=None):
     shutil.copy2(entry, destination / entry.name)
     # Tauri currently embeds its frontends, but collect declared resources and
     # neighboring DLLs too; unsupported resource declarations fail explicitly.
-    if component["repository"] != "modbus":
+    if component["repository"] not in ("modbus", "fecbus"):
         config = json.loads((source / component["project"] / "tauri.conf.json").read_text(encoding="utf-8"))
         bundle = config.get("bundle", {})
         resources = bundle.get("resources", []) or []

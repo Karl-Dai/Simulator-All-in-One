@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128">
+<title>fecbus.master</title>
+<defs>
+<linearGradient id="base" x1="14" y1="4" x2="104" y2="124" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#387DA6"/><stop offset="0.5" stop-color="#225C87"/><stop offset="1" stop-color="#174365"/></linearGradient>
+<radialGradient id="light" cx="20" cy="7" r="110" gradientUnits="userSpaceOnUse"><stop stop-color="#fff" stop-opacity=".14"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+<clipPath id="tile"><rect x="4" y="4" width="120" height="120" rx="25"/></clipPath>
+<g id="siren" fill="currentColor">
+<path d="M25 49h8m-1-18 8 6m24-14v7m32 1-8 6m7 12h8" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"/>
+<path fill-rule="evenodd" d="M40 68l4-16a20.6 20.6 0 0 1 40 0l4 16z M50 58a2.5 2.5 0 1 0 5 1l1-4q1-5 6-6a2.5 2.5 0 1 0-1-5q-8 1-10 10Z"/>
+<rect x="33" y="72" width="62" height="10" rx="4"/>
+</g>
+</defs>
+<rect x="4" y="4" width="120" height="120" rx="25" fill="url(#base)"/>
+<g clip-path="url(#tile)"><rect x="4" y="4" width="120" height="120" fill="url(#light)"/></g>
+<rect x="4.6" y="4.6" width="118.8" height="118.8" rx="24.4" fill="none" stroke="#FFFFFF" stroke-opacity=".28" stroke-width="1.2"/>
+<use href="#siren" color="#0B2439" transform="translate(0 0.9)" opacity="0.18"/><use href="#siren" color="#F9FCFF"/>
+<g id="protocol-label" aria-label="FECBUS" fill="#F9FCFF">
+<path d="M54 110V94h7v2.3h-4.7v4.6h4.1v2.2h-4.1v6.9zM63 110V94h7v2.3h-4.7v4.6h4.1v2.2h-4.1v4.6H70v2.3Z"/>
+<path d="M79.5 99h-2.3v-1.2a1.5 1.5 0 0 0-3 0v8.4a1.5 1.5 0 0 0 3 0V105h2.3v1.2a3.8 3.8 0 0 1-7.6 0v-8.4a3.8 3.8 0 0 1 7.6 0Z"/>
+<path fill-rule="evenodd" d="M81.4 94h3.7q4 0 4 4v.8q0 2-1.7 3 1.7.8 1.7 3v1.2q0 4-4 4h-3.7ZM83.7 96.3v4.5H85q1.8 0 1.8-1.9v-.7q0-1.9-1.8-1.9ZM83.7 103v4.7H85q1.8 0 1.8-1.9v-.9q0-1.9-1.8-1.9Z"/>
+<path d="M91 94h2.3v12.2a1.5 1.5 0 0 0 3 0V94h2.3v12.2a3.8 3.8 0 0 1-7.6 0ZM108 99h-2.3v-1.2a1.5 1.5 0 0 0-3 0v.8q0 1.5 1.5 2.1l1.5.7q2.3 1.1 2.3 3.8v1a3.8 3.8 0 0 1-7.6 0V105h2.3v1.2a1.5 1.5 0 0 0 3 0v-.9q0-1.4-1.5-2.1l-1.5-.7q-2.3-1.1-2.3-3.8v-.9a3.8 3.8 0 0 1 7.6 0Z"/>
+</g>
+</svg>

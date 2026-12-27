@@ -1,6 +1,6 @@
 # Unified configuration storage contract (v1)
 
-The database is `<absolute root>/saio.db`; role names are `launcher`, `iec104.master`, `iec104.slave`, `modbus.master`, `modbus.slave`, `opcua.master`, `opcua.server`, `pmu.master`, `pmu.sub`, `iec101.master`, `iec101.slave`, `iec102.master`, `iec102.slave`. JSON is only an in-memory interchange/legacy import, never a stored complete document.
+The database is `<absolute root>/saio.db`; role names are `launcher`, `iec104.master`, `iec104.slave`, `modbus.master`, `modbus.slave`, `opcua.master`, `opcua.server`, `pmu.master`, `pmu.sub`, `iec101.master`, `iec101.slave`, `iec102.master`, `iec102.slave`, `fecbus.master`, `fecbus.slave`. JSON is only an in-memory interchange/legacy import, never a stored complete document.
 
 Go `configstore` (canonical `storage/go`, copied to Modbus `go/internal/configstore`):
 - `Open(root, role string) (*Store,error)`; `Close() error`.

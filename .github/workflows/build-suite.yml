@@ -105,7 +105,7 @@ jobs:
           cache-on-failure: true
           cache-all-crates: true
           cache-bin: false
-      - name: Build all twelve suite payloads and launcher
+      - name: Build all fourteen suite payloads and launcher
         run: python scripts/suite.py build --platform ${{ matrix.platform }} --arch ${{ matrix.arch }}
       - name: Report any tracked changes left by the build
         shell: bash

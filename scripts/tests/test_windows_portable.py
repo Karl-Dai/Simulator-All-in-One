@@ -58,7 +58,7 @@ class WindowsPortableTests(unittest.TestCase):
             stage.mkdir()
             for role in ("launcher", "modbus.master", "modbus.slave", "iec104.master", "iec104.slave",
                          "iec101.master", "iec101.slave", "iec102.master", "iec102.slave",
-                         "pmu.master", "pmu.sub", "opcua.master", "opcua.server"):
+                         "fecbus.master", "fecbus.slave", "pmu.master", "pmu.sub", "opcua.master", "opcua.server"):
                 (stage / (role + ".exe")).write_bytes(role.encode())
             (stage / "suite-manifest.json").write_text('{"suiteVersion":"0.1.4"}')
             calls = []

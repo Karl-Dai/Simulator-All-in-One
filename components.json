@@ -108,6 +108,24 @@
       "frontend": "frontend",
       "binary": "iec102sim-app",
       "bundleId": "cloud.carldai.simlab.iec102.slave"
+    },
+    {
+      "id": "fecbus.master",
+      "repository": "fecbus",
+      "product": "FECbusMaster",
+      "project": "cmd/master",
+      "frontend": "frontend",
+      "binary": "FECbusMaster",
+      "bundleId": "cloud.carldai.simlab.fecbus.master"
+    },
+    {
+      "id": "fecbus.slave",
+      "repository": "fecbus",
+      "product": "FECbusSlave",
+      "project": "cmd/slave",
+      "frontend": "frontend",
+      "binary": "FECbusSlave",
+      "bundleId": "cloud.carldai.simlab.fecbus.slave"
     }
   ]
 }

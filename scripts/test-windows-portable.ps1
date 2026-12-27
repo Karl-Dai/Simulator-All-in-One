@@ -20,8 +20,8 @@ $manifest = Get-Content -LiteralPath (Join-Path $root 'suite-manifest.json') -Ra
 $repoComponents = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\components.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $expectedIds = @($repoComponents.components | ForEach-Object { $_.id } | Sort-Object -Unique)
 $actualIds = @($manifest.components | ForEach-Object { $_.id } | Sort-Object -Unique)
-if ($expectedIds.Count -ne 12 -or @($manifest.components).Count -ne 12 -or (Compare-Object $expectedIds $actualIds)) {
-    throw 'Portable package is incomplete or does not match the twelve declared roles'
+if ($expectedIds.Count -ne 14 -or @($manifest.components).Count -ne 14 -or (Compare-Object $expectedIds $actualIds)) {
+    throw 'Portable package is incomplete or does not match the fourteen declared roles'
 }
 foreach ($component in $manifest.components) {
     if ($component.version -ne $manifest.suiteVersion) { throw 'Component has an independent version' }
@@ -43,4 +43,4 @@ if ((Get-Content -LiteralPath $keep).Trim() -ne 'user project') { throw 'Cache r
 if (@(Get-ChildItem -LiteralPath ([IO.Path]::GetDirectoryName($root)) -Directory | Where-Object Name -Like '*.damaged-*').Count -ne 1) { throw 'Damaged cache was not preserved' }
 python scripts/smoke.py $root
 if ($LASTEXITCODE -ne 0) { throw 'Portable suite startup smoke failed (the CI host must have WebView2 installed)' }
-Write-Host "PASS: single EXE, cache reuse, repair, twelve shared versions, preserved projects and thirteen-process startup. Fixture: $work"
+Write-Host "PASS: single EXE, cache reuse, repair, fourteen shared versions, preserved projects and fifteen-process startup. Fixture: $work"

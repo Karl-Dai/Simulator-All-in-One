@@ -21,6 +21,7 @@ import {
   Network,
   Radio,
   RefreshCw,
+  Siren,
   Star,
   Sun,
 } from "@lucide/vue";
@@ -69,6 +70,11 @@ const protocols = [
     title: "OPC UA",
     icon: Boxes,
   },
+  {
+    id: "fecbus",
+    title: "FECbus",
+    icon: Siren,
+  },
 ];
 const snapshot = ref<Snapshot | null>(null);
 const loading = ref(true);
@@ -84,7 +90,7 @@ let previousFocus: HTMLElement | null = null;
 let pendingOpener: HTMLElement | null = null;
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
-const roleTotal = computed(() => snapshot.value?.roles.length || 12);
+const roleTotal = computed(() => snapshot.value?.roles.length ?? protocols.length * 2);
 const readyCount = computed(
   () => snapshot.value?.roles.filter((role) => role.ready).length ?? 0,
 );

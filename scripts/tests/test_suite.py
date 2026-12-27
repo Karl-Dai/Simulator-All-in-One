@@ -39,16 +39,16 @@ class SuiteTests(unittest.TestCase):
     def component_source(self, component):
         return self.root / "components" / component["repository"]
 
-    def test_read_manifest_requires_twelve_roles_and_wails_version(self):
+    def test_read_manifest_requires_all_roles_and_wails_version(self):
         value = suite.read_manifest(self.root)
         self.assertEqual(value["suiteVersion"], json.loads((suite.ROOT / "wails.json").read_text())["info"]["productVersion"])
         broken = {k: v for k, v in self.manifest.items() if k != "suiteVersion"}
         broken["components"] = broken["components"][:-1]
         suite.write_json(self.root / "components.json", broken)
-        with self.assertRaisesRegex(suite.SuiteError, "twelve supported component IDs"):
+        with self.assertRaisesRegex(suite.SuiteError, "supported component IDs"):
             suite.read_manifest(self.root)
         suite.write_json(self.root / "components.json", dict(broken, schemaVersion=1, components=self.manifest["components"]))
-        with self.assertRaisesRegex(suite.SuiteError, "twelve supported component IDs"):
+        with self.assertRaisesRegex(suite.SuiteError, "supported component IDs"):
             suite.read_manifest(self.root)
 
     def test_tauri_version_override_preserves_standalone_source_and_suite_identity(self):
@@ -89,13 +89,14 @@ class SuiteTests(unittest.TestCase):
         for component in self.manifest["components"]:
             source = self.root / "assets/roles" / component["id"]
             repo = self.component_source(component)
-            targets = [repo / component["frontend"] / "public/suite-icon.svg"]
+            icon = component["id"] + ".svg" if component["repository"] == "fecbus" else "suite-icon.svg"
+            targets = [repo / component["frontend"] / "public" / icon]
             targets += [repo / component["project"] / "suite-icons" / name for name in sizes]
             if component["repository"] == "modbus":
                 targets.append(repo / "go/internal/suitehost/icons" / (component["id"] + ".png"))
             for target in targets:
                 self.assertTrue(target.is_file(), target)
-            self.assertEqual((repo / component["frontend"] / "public/suite-icon.svg").read_bytes(),
+            self.assertEqual(targets[0].read_bytes(),
                              (source / "icon.svg").read_bytes())
         (self.root / "assets/roles/modbus.master/icon.svg").unlink()
         with self.assertRaisesRegex(suite.SuiteError, "Missing role icon"):
@@ -140,7 +141,7 @@ class SuiteTests(unittest.TestCase):
         self.make_app(self.root / "build/bin/Simulator All-in-One.app", "cloud.carldai.simlab", version)
         for component in self.manifest["components"]:
             source = self.component_source(component)
-            parent = source / (component["project"] + "/build/bin" if component["repository"] == "modbus" else "target/release/bundle/macos")
+            parent = source / (component["project"] + "/build/bin" if component["repository"] in ("modbus", "fecbus") else "target/release/bundle/macos")
             self.make_app(parent / (component["product"] + ".app"), component["bundleId"], version)
 
     def recorded_mac_fixture(self):
