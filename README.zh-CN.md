@@ -92,7 +92,7 @@ Simulator All-in-One（**SAIO**，原 SimLab Desktop）集成 IEC 60870-5-101/10
 | **OPC UA** | [OPCUAMaster · OPCUAServer](https://github.com/Karl-Dai/OPCUASim) | 客户端 / 服务端 |
 | **FECbus** | [FECbusMaster · FECbusSlave](components/fecbus/README.md) | 主站（控制器）/ 从站（消防电气控制装置） |
 
-FECbus 为源码新增功能，未包含在 v0.3.0 下载包中。支持串口和 TCP 透传，见[本机联调步骤](components/fecbus/README.md#本机联调)。
+FECbus 为源码新增功能，未包含在 v0.3.0 下载包中。支持串口和 TCP 透传，见[协议来源与实现约定](components/fecbus/README.md#协议来源)和[本机联调步骤](components/fecbus/README.md#本机联调)。
 
 每个角色使用独立的套件数据目录。工程、连接参数和证书沿用原应用语义，关闭主入口不会删除这些数据。
 

@@ -92,7 +92,7 @@ Current source builds include seven protocols, paired roles, separate processes 
 | **OPC UA** | [OPCUAMaster · OPCUAServer](https://github.com/Karl-Dai/OPCUASim) | Client / Server |
 | **FECbus** | [FECbusMaster · FECbusSlave](components/fecbus/README.md) | Controller / Fire equipment |
 
-FECbus is available in source builds and is absent from the v0.3.0 downloads. For a local test, start the slave listener on `127.0.0.1:14717`, then connect the master to device address 2. Both roles also support 8N1 serial ports.
+FECbus is available in source builds and is absent from the v0.3.0 downloads. For a local test, start the slave listener on `127.0.0.1:14717`, then connect the master to device address 2. Both roles also support 8N1 serial ports. See [protocol sources and simulator defaults](components/fecbus/README.md#协议来源) (Chinese).
 
 Each role has its own suite data directory. Projects, connection settings and certificates keep the original applications' semantics; closing the launcher does not delete them.
 
