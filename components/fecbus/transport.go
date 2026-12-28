@@ -13,10 +13,17 @@ import (
 	"go.bug.st/serial"
 )
 
+type notification struct {
+	mn, fc byte
+	event  protocol.Event
+	at     time.Time
+}
+
 type link struct {
-	port    io.ReadWriteCloser
-	mn      byte
-	pending *transaction
+	port             io.ReadWriteCloser
+	mn               byte
+	pending          *transaction
+	lastNotification notification
 	// Requests (unsolicited notifications) and replies have independent MN spaces.
 	group [2][]protocol.Frame
 }
