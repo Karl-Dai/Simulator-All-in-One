@@ -38,6 +38,8 @@ fn valid_role(role: &str) -> bool {
             | "iec101.slave"
             | "iec102.master"
             | "iec102.slave"
+            | "fecbus.master"
+            | "fecbus.slave"
     )
 }
 fn err(e: impl std::fmt::Display) -> String {

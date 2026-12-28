@@ -52,6 +52,12 @@ jobs:
           npm ci
           npm test
           npm run build
+      - name: FECbus UI checks
+        working-directory: components/fecbus/frontend
+        run: |
+          npm ci
+          npm test
+          npm run build
   modbus-points:
     runs-on: ubuntu-22.04
     steps:
