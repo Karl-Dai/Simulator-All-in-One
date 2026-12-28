@@ -58,10 +58,13 @@ export interface AppBridge {
   Query(data: number[]): Promise<void>
   Trigger(index: number, code: number, notify: boolean): Promise<Point[]>
   ClearLog(): Promise<void>
+  EnableConfigurationClose(): Promise<void>
+  ConfirmConfigurationClose(): Promise<void>
 }
 
 declare global {
   interface Window {
+    runtime: { EventsOn(event: string, callback: () => void): () => void }
     go: {
       fecbus: { App: AppBridge }
       suitehost: { Appearance: { ReadAppearance(): Promise<AppearanceV1> } }

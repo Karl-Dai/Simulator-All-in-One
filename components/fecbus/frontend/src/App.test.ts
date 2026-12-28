@@ -12,24 +12,34 @@ function setup(role: Settings['role']) {
   const state: Snapshot = { running: false, connected: false, busy: false, tx: 0, rx: 0, errors: 0, logs: [], peer: '' }
   const api = {
     Settings: async () => settings,
-    Snapshot: async () => ({ ...state }),
+    Snapshot: vi.fn(async () => ({ ...state })),
     Ports: vi.fn(async () => ['COM7']),
     Start: vi.fn(async () => { state.connected = state.running = true }),
     Stop: vi.fn(async () => { state.connected = state.running = false }),
     Query: vi.fn(async () => {}),
     SetPoints: vi.fn(async () => {}),
     Trigger: vi.fn(async () => settings.points.map(point => ({ ...point, status: 9 }))),
-    ClearLog: vi.fn(async () => { state.logs = [] })
+    ClearLog: vi.fn(async () => { state.logs = [] }),
+    EnableConfigurationClose: vi.fn(async () => {}),
+    ConfirmConfigurationClose: vi.fn(async () => {})
   }
+  let close: () => void
+  window.runtime = { EventsOn: (event, handler) => {
+    expect(event).toBe('saio-before-close')
+    close = handler
+    return () => {}
+  } }
   window.go = { ...window.go, fecbus: { App: api } }
   const wrapper = mount(App, { attachTo: document.body })
   onCleanup = () => wrapper.unmount()
-  return { api, settings, state, wrapper }
+  return { api, settings, state, wrapper, close: () => close() }
 }
 
 let onCleanup: () => void
 afterEach(() => {
   onCleanup()
+  document.body.inert = false
+  document.body.removeAttribute('aria-busy')
   vi.useRealTimers()
   locale.value = 'zh-CN'
 })
@@ -153,4 +163,76 @@ test('raw limits follow parameter signedness', async () => {
   expect(valid()).toBe(true)
   await wrapper.get('[name=paramType]').setValue('12')
   expect(valid()).toBe(false)
+})
+
+test('a snapshot failure preserves applied edits and the unsaved draft', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  const { api, wrapper } = setup('slave')
+  await flushPromises()
+  await wrapper.get('[name=value]').setValue('600')
+  await wrapper.get('.editor').trigger('submit')
+  await flushPromises()
+  await wrapper.get('[name=device]').setValue('5')
+  api.Snapshot.mockRejectedValueOnce(new Error('snapshot failed'))
+  await vi.advanceTimersByTimeAsync(300)
+  expect(wrapper.get('[role=alert]').text()).toContain('snapshot failed')
+  await vi.advanceTimersByTimeAsync(300)
+  expect((wrapper.get('[name=value]').element as HTMLInputElement).value).toBe('600')
+  expect((wrapper.get('[name=device]').element as HTMLInputElement).value).toBe('5')
+  expect(wrapper.get('.editor').text()).toContain('应用全部测点')
+})
+
+test('closing a draft requires explicit discard, including after a failed save', async () => {
+  const { api, wrapper, close } = setup('slave')
+  await flushPromises()
+  expect(api.EnableConfigurationClose).toHaveBeenCalledOnce()
+  await wrapper.get('[name=value]').setValue('501')
+  close()
+  await flushPromises()
+  const dialog = () => document.querySelector('[role=alertdialog]')
+  expect(dialog()?.textContent).toContain('测点修改尚未应用')
+  dialog()!.querySelector<HTMLButtonElement>('footer button')!.click()
+  await flushPromises()
+  expect(dialog()).toBeNull()
+  expect(api.SetPoints).not.toHaveBeenCalled()
+  api.SetPoints.mockRejectedValueOnce(new Error('database busy'))
+  await wrapper.get('.editor').trigger('submit')
+  await flushPromises()
+  close()
+  await flushPromises()
+  expect((wrapper.get('[name=value]').element as HTMLInputElement).value).toBe('501')
+  expect(api.ConfirmConfigurationClose).not.toHaveBeenCalled()
+  dialog()!.querySelector<HTMLButtonElement>('footer button:last-child')!.click()
+  await flushPromises()
+  expect(api.ConfirmConfigurationClose).toHaveBeenCalledOnce()
+  expect(api.SetPoints).toHaveBeenCalledOnce()
+})
+
+test.each([true, false])('close waits for an explicit apply to succeed (success=%s)', async success => {
+  const { api, wrapper, close } = setup('slave')
+  await flushPromises()
+  let finish!: () => void
+  api.SetPoints.mockReturnValueOnce(new Promise((resolve, reject) => {
+    finish = () => success ? resolve() : reject(new Error('database busy'))
+  }))
+  await wrapper.get('[name=value]').setValue('502')
+  await wrapper.get('.editor').trigger('submit')
+  close()
+  await flushPromises()
+  expect(api.ConfirmConfigurationClose).not.toHaveBeenCalled()
+  finish()
+  await flushPromises()
+  expect(api.ConfirmConfigurationClose).toHaveBeenCalledTimes(success ? 1 : 0)
+  if (!success) expect(wrapper.get('[role=alert]').text()).toContain('database busy')
+})
+
+test('closing after a simulated event leaves the runtime status out of the database', async () => {
+  const { api, wrapper, close } = setup('slave')
+  await flushPromises()
+  await wrapper.get('#trigger').trigger('click')
+  await flushPromises()
+  close()
+  await flushPromises()
+  expect(api.ConfirmConfigurationClose).toHaveBeenCalledOnce()
+  expect(api.SetPoints).not.toHaveBeenCalled()
 })

@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { Bell, Check, Cpu, Minus, Plus } from '@lucide/vue'
 import SlButton from 'simlab-ui/components/SlButton.vue'
 import SlCheckbox from 'simlab-ui/components/SlCheckbox.vue'
+import SlDialog from 'simlab-ui/components/SlDialog.vue'
 import { statusLabels, events, pointKeys, pointLabels, tr, type Point, type Snapshot } from './bridge'
 
 const props = defineProps<{ points: Point[]; snapshot: Snapshot }>()
@@ -16,7 +17,16 @@ const signed = computed(() => [1, 2, 3, 4, 10, 11, 12].includes(current.value.pa
 const eventCode = ref(3)
 const notify = ref(false)
 const saving = ref(false)
+const discard = ref<() => void>()
+let afterSave: (() => void) | undefined
 watch(() => props.snapshot.connected, connected => { if (!connected) notify.value = false })
+
+function requestClose(confirm: () => void) {
+  if (saving.value) afterSave = confirm
+  else if (dirty.value) discard.value = confirm
+  else confirm()
+}
+defineExpose({ requestClose })
 
 function add() {
   const newPoint = current.value
@@ -54,9 +64,11 @@ async function submit(event: SubmitEvent) {
       points.value = await api.Trigger(selected.value, eventCode.value, notify.value)
       saved.value = JSON.stringify(points.value)
     }
+    afterSave?.()
   } catch (error) {
     emit('error', String(error))
   } finally {
+    afterSave = undefined
     saving.value = false
     emit('refresh')
   }
@@ -118,4 +130,13 @@ async function submit(event: SubmitEvent) {
       </template>
     </fieldset>
   </form>
+  <SlDialog :open="!!discard" role="alertdialog" :title="tr('测点修改尚未应用', 'Unapplied point changes')"
+    :close-label="tr('继续编辑', 'Keep editing')" @close="discard = undefined">
+    <p>{{ tr('关闭窗口会丢失这些修改。要保留修改，请继续编辑并应用全部测点。',
+      'Closing will discard these changes. To keep them, return to the editor and apply all points.') }}</p>
+    <template #actions>
+      <SlButton @click="discard = undefined">{{ tr('继续编辑', 'Keep editing') }}</SlButton>
+      <SlButton variant="danger" @click="discard?.()">{{ tr('放弃修改并关闭', 'Discard and close') }}</SlButton>
+    </template>
+  </SlDialog>
 </template>

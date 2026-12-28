@@ -235,7 +235,7 @@ Windows 工作流安排单文件便携 EXE 解压、缓存复用、缺组件自�
 <details>
 <summary><strong>用户数据、改名和兼容性</strong></summary>
 
-入口和十四个子程序统一把配置写入用户数据根目录的 `saio.db`（SQLite）。启动器传递绝对 `SIMLAB_DATA_DIR`，默认位于系统用户配置目录下的 `SimLab`。配置修改自动保存，重开恢复配置后保持连接和服务停止。旧自动保存文件和界面设置仅首次迁移，原文件保留。手动工程副本统一使用 `.saioproj`，继续支持原工程格式导入。详见[配置保存说明](docs/configuration-storage.md)。
+入口和十四个子程序统一把配置写入用户数据根目录的 `saio.db`（SQLite）。启动器传递绝对 `SIMLAB_DATA_DIR`，默认位于系统用户配置目录下的 `SimLab`。FECbus 在成功启动连接或监听后保存连接参数，从站测点需应用后保存。其他角色自动保存配置修改。重开恢复配置后保持连接和服务停止。旧自动保存文件和界面设置仅首次迁移，原文件保留。支持工程导出的角色统一使用 `.saioproj`，继续支持原工程格式导入。详见[配置保存说明](docs/configuration-storage.md)。
 
 组件的 WebView、OPC UA PKI、证书等资源仍按角色隔离。macOS WKWebView 网站数据使用各自的套件 bundle ID，Windows WebView2、Linux XDG 数据路径采用组件隔离目录。外部证书和回放文件保留路径引用。
 

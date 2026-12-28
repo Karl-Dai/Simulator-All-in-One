@@ -12,7 +12,6 @@ const appearance = startAppearanceSync({
   onLocale: value => { locale.value = value },
   onError: error => {
     if (error) {
-      locale.value = 'zh-CN'
       console.warn('FECbus appearance', error)
     }
   }

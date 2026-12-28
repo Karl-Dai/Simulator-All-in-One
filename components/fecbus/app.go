@@ -69,6 +69,8 @@ type Snapshot struct {
 
 type App struct {
 	mu               sync.Mutex
+	closeEnabled     bool
+	closeQuit        func()
 	store            *configstore.Store
 	settings         Settings
 	listener         net.Listener

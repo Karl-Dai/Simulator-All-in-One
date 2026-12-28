@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { Cable, Flame, Plug, RefreshCw, Unplug, X } from '@lucide/vue'
 import SlButton from 'simlab-ui/components/SlButton.vue'
 import StatusBadge from 'simlab-ui/components/StatusBadge.vue'
+import { installConfigurationClose } from 'simlab-ui/configClose'
 import MasterQuery from './MasterQuery.vue'
 import SlavePoints from './SlavePoints.vue'
 import TrafficLog from './TrafficLog.vue'
@@ -10,6 +11,7 @@ import { tr, type Settings, type Snapshot } from './bridge'
 
 const settings = ref<Settings>()
 const snapshot = shallowRef<Snapshot>()
+const editor = ref<InstanceType<typeof SlavePoints>>()
 const pending = ref(false)
 const failure = ref('')
 const ports = ref<string[]>([])
@@ -24,6 +26,7 @@ const status = computed(() => {
 })
 
 let timer: ReturnType<typeof setInterval>
+let stopClose: (() => void) | undefined
 let refreshing = false
 let revision = 0
 
@@ -64,7 +67,19 @@ async function loadPorts() {
 
 function load() {
   void run(async () => {
-    settings.value = await window.go.fecbus.App.Settings()
+    const api = window.go.fecbus.App
+    const next = await api.Settings()
+    if (next.role === 'slave') {
+      stopClose = await installConfigurationClose(
+        confirm => window.runtime.EventsOn('saio-before-close', () => {
+          if (editor.value) editor.value.requestClose(confirm)
+          else confirm()
+        }),
+        () => api.ConfirmConfigurationClose(),
+        () => api.EnableConfigurationClose()
+      )
+    }
+    settings.value = next
     clearInterval(timer)
     timer = setInterval(() => {
       if (!pending.value && !refreshing) void refresh()
@@ -76,7 +91,10 @@ watch(() => config.value?.transport, transport => {
   if (transport === 'serial') void loadPorts().catch(error => { failure.value = String(error) })
 })
 onMounted(load)
-onUnmounted(() => clearInterval(timer))
+onUnmounted(() => {
+  clearInterval(timer)
+  stopClose?.()
+})
 
 function connect() {
   void run(async () => {
@@ -155,7 +173,7 @@ function clear() {
       <div v-if="snapshot" class="workspace">
         <aside>
           <MasterQuery v-if="master" :snapshot="snapshot" :pending="pending" @error="failure = $event" @refresh="refresh" />
-          <SlavePoints v-else :points="settings.points" :snapshot="snapshot" @error="failure = $event" @refresh="refresh" />
+          <SlavePoints v-else ref="editor" :points="settings.points" :snapshot="snapshot" @error="failure = $event" @refresh="refresh" />
         </aside>
         <TrafficLog :logs="snapshot.logs || []" :master="master" :running="running" @clear="clear" />
       </div>
