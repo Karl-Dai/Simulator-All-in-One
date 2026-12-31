@@ -85,6 +85,42 @@ impl Frame {
             } => Some((ControlField::parse(*control), *address)),
         }
     }
+
+    /// 通信日志中无法编码的帧保留摘要，十六进制栏留空。
+    pub fn hex(&self, config: &LinkConfig) -> String {
+        use std::fmt::Write;
+
+        let bytes = encode_frame(self, config).unwrap_or_default();
+        let mut hex = String::with_capacity(bytes.len() * 3);
+        for byte in bytes {
+            if !hex.is_empty() {
+                hex.push(' ');
+            }
+            write!(hex, "{byte:02X}").unwrap();
+        }
+        hex
+    }
+}
+
+impl std::fmt::Display for Frame {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Frame::Ack => f.write_str("肯定认可"),
+            Frame::Fixed { control, address } => {
+                write!(f, "固定帧 control=0x{control:02X} address={address}")
+            }
+            Frame::Variable {
+                control,
+                address,
+                asdu,
+            } => write!(
+                f,
+                "可变帧 control=0x{control:02X} address={address} type={} len={}",
+                asdu.first().copied().unwrap_or(0),
+                asdu.len()
+            ),
+        }
+    }
 }
 
 /// 帧解析错误。

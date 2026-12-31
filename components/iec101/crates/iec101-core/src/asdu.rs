@@ -1198,3 +1198,42 @@ pub fn decode_asdu(bytes: &[u8], address: AsduAddress) -> Result<(Asdu, usize), 
         pos,
     ))
 }
+
+/// 主站和子站通信日志中的应用层摘要。
+pub fn describe_asdu(bytes: &[u8], address: AsduAddress) -> Option<String> {
+    let (asdu, _) = decode_asdu(bytes, address).ok()?;
+    let type_name = match asdu.type_id {
+        M_SP_NA_1 => "单点信息",
+        M_DP_NA_1 => "双点信息",
+        M_ME_NA_1 => "归一化测量值",
+        M_ME_NB_1 => "标度化测量值",
+        M_ME_NC_1 => "短浮点测量值",
+        M_SP_TB_1 => "带时标单点信息",
+        M_DP_TB_1 => "带时标双点信息",
+        M_ME_TD_1 => "带时标归一化测量值",
+        M_ME_TE_1 => "带时标标度化测量值",
+        M_ME_TF_1 => "带时标短浮点测量值",
+        C_SC_NA_1 => "单命令",
+        C_DC_NA_1 => "双命令",
+        C_RC_NA_1 => "步调节命令",
+        C_SE_NA_1 => "归一化设点",
+        C_SE_NB_1 => "标度化设点",
+        C_SE_NC_1 => "短浮点设点",
+        C_IC_NA_1 => "总召唤",
+        C_CI_NA_1 => "计数量召唤",
+        C_CS_NA_1 => "时钟同步",
+        C_RP_NA_1 => "复位进程",
+        _ => return None,
+    };
+    let cause = match asdu.cause {
+        3 => "突发",
+        6 => "激活",
+        7 => "确认",
+        10 => "终止",
+        20 => "响应召唤",
+        45 => "否定确认",
+        47 => "未知 IOA",
+        other => &format!("原因 {other}"),
+    };
+    Some(format!("{type_name}{cause} CA={}", asdu.address.common_address))
+}

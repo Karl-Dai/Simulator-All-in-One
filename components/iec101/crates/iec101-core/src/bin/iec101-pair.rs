@@ -6,40 +6,12 @@
 use std::time::Duration;
 
 use iec101_core::asdu::AsduAddress;
-use iec101_core::ft12::{encode_frame, Frame, LinkConfig};
+use iec101_core::ft12::LinkConfig;
 use iec101_core::link::LinkParams;
 use iec101_core::session::{
     MasterStation, PointKind, PointValue, SlaveStation, StationConfig, StationEvent,
 };
 use iec101_core::transport::FrameConnection;
-
-fn link_config(address_len: u8) -> LinkConfig {
-    LinkConfig::new(address_len)
-}
-
-fn describe(frame: &Frame) -> String {
-    match frame {
-        Frame::Ack => "肯定认可".to_string(),
-        Frame::Fixed { control, address } => {
-            format!("固定帧 control=0x{control:02X} address={address}")
-        }
-        Frame::Variable {
-            control,
-            address,
-            asdu,
-        } => format!(
-            "可变帧 control=0x{control:02X} address={address} type={} len={}",
-            asdu.first().copied().unwrap_or(0),
-            asdu.len()
-        ),
-    }
-}
-
-fn hex(frame: &Frame, config: LinkConfig) -> String {
-    encode_frame(frame, &config)
-        .map(|bytes| bytes.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(" "))
-        .unwrap_or_default()
-}
 
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
@@ -68,7 +40,7 @@ async fn main() -> std::io::Result<()> {
         }
     }
 
-    let cfg = link_config(1);
+    let cfg = LinkConfig::new(1);
     let config = StationConfig {
         link: LinkParams {
             address: 1,
@@ -108,9 +80,9 @@ async fn main() -> std::io::Result<()> {
                     break;
                 }
             };
-            println!("[子站] RX {} | {}", hex(&frame, cfg), describe(&frame));
+            println!("[子站] RX {} | {frame}", frame.hex(&cfg));
             if let Some(reply) = station.handle_frame(&frame) {
-                println!("[子站] TX {} | {}", hex(&reply, cfg), describe(&reply));
+                println!("[子站] TX {} | {reply}", reply.hex(&cfg));
                 connection.write_frame(&reply, &cfg).await?;
             }
             for event in station.drain_events() {
@@ -155,14 +127,14 @@ async fn main() -> std::io::Result<()> {
                     None => station.next_frame(),
                 };
                 if let Some(frame) = frame {
-                    println!("[主站] TX {} | {}", hex(&frame, cfg), describe(&frame));
+                    println!("[主站] TX {} | {frame}", frame.hex(&cfg));
                     connection.write_frame(&frame, &cfg).await?;
                 }
             }
             result = connection.read_frame(&cfg) => {
                 match result {
                     Ok(frame) => {
-                        println!("[主站] RX {} | {}", hex(&frame, cfg), describe(&frame));
+                        println!("[主站] RX {} | {frame}", frame.hex(&cfg));
                         station.handle_frame(&frame);
                     }
                     Err(error) => { println!("[主站] 连接结束: {error}"); break; }

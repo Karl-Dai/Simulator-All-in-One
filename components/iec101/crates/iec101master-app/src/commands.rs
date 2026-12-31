@@ -2,9 +2,9 @@ use crate::state::{
     AppState, LogEntry, MasterSnapshot, PointView, SharedState, StatsView, MAX_LOGS,
 };
 use chrono::{Datelike, Timelike};
-use iec101_core::asdu::{decode_asdu, AsduAddress, Cp56Time2a};
-use iec101_core::ft12::{encode_frame, ControlField, Frame, LinkConfig};
-use iec101_core::link::{LinkParams, LinkState};
+use iec101_core::asdu::{describe_asdu, AsduAddress, Cp56Time2a};
+use iec101_core::ft12::{Frame, LinkConfig};
+use iec101_core::link::{describe_frame, LinkParams};
 use iec101_core::session::{
     MasterEvent101, MasterRequest, MasterStation, PointValue, StationConfig,
 };
@@ -372,7 +372,7 @@ async fn run_loop(
         let stats = station.stats();
         let snapshot = if let Ok(mut guard) = shared.lock() {
             guard.link_state = if guard.connected {
-                link_state_str(station.link_state()).to_string()
+                station.link_state().to_string()
             } else {
                 "idle".to_string()
             };
@@ -449,126 +449,10 @@ fn frame_log_entry(
     link_config: &LinkConfig,
     station_config: &StationConfig,
 ) -> LogEntry {
-    let hex = match encode_frame(frame, link_config) {
-        Ok(bytes) => bytes
-            .iter()
-            .map(|byte| format!("{byte:02X}"))
-            .collect::<Vec<_>>()
-            .join(" "),
-        Err(_) => String::new(),
-    };
-    let summary = describe_frame(frame, direction, station_config);
-    LogEntry::with_hex(direction, summary, hex)
-}
-
-fn describe_frame(frame: &Frame, direction: &str, station_config: &StationConfig) -> String {
-    let prefix = if direction == "tx" { "TX" } else { "RX" };
-    match frame {
-        Frame::Ack => format!("{prefix} 肯定认可"),
-        Frame::Fixed { control, address } => {
-            let cf = ControlField::parse(*control);
-            let action = if cf.prm {
-                match cf.function {
-                    0 => "复位链路",
-                    1 => "复位 FCB",
-                    9 => "请求链路状态",
-                    10 => "请求一级数据",
-                    11 => "请求二级数据",
-                    other => return format!("{prefix} 未知主站功能码 {other} addr={address}"),
-                }
-            } else {
-                match cf.function {
-                    0 => "肯定认可",
-                    1 => "否定认可",
-                    9 => "无所请求的数据",
-                    11 if cf.dfc => "链路忙",
-                    11 => "链路状态",
-                    other => return format!("{prefix} 未知子站功能码 {other} addr={address}"),
-                }
-            };
-            format!("{prefix} {action} addr={address}")
-        }
-        Frame::Variable {
-            control,
-            address,
-            asdu,
-        } => {
-            let cf = ControlField::parse(*control);
-            let action = if cf.prm {
-                match cf.function {
-                    3 => "发送/确认用户数据",
-                    4 => "发送/无回答用户数据",
-                    other => return format!("{prefix} 未知主站功能码 {other} addr={address}"),
-                }
-            } else {
-                match cf.function {
-                    8 => "用户数据",
-                    other => return format!("{prefix} 未知子站功能码 {other} addr={address}"),
-                }
-            };
-            match describe_asdu(asdu, station_config.address) {
-                Some(desc) => format!("{prefix} {desc}"),
-                None => format!("{prefix} {action} addr={address}"),
-            }
-        }
-    }
-}
-
-fn describe_asdu(bytes: &[u8], address: AsduAddress) -> Option<String> {
-    let (asdu, _) = decode_asdu(bytes, address).ok()?;
-    let type_name = asdu_type_name(asdu.type_id)?;
-    let cause = cause_short(asdu.cause);
-    Some(format!(
-        "{type_name}{cause} CA={}",
-        asdu.address.common_address
-    ))
-}
-
-fn asdu_type_name(type_id: u8) -> Option<&'static str> {
-    Some(match type_id {
-        1 => "单点信息",
-        3 => "双点信息",
-        9 => "归一化测量值",
-        11 => "标度化测量值",
-        13 => "短浮点测量值",
-        30 => "带时标单点信息",
-        31 => "带时标双点信息",
-        34 => "带时标归一化测量值",
-        35 => "带时标标度化测量值",
-        36 => "带时标短浮点测量值",
-        45 => "单命令",
-        46 => "双命令",
-        47 => "步调节命令",
-        48 => "归一化设点",
-        49 => "标度化设点",
-        50 => "短浮点设点",
-        100 => "总召唤",
-        101 => "计数量召唤",
-        103 => "时钟同步",
-        105 => "复位进程",
-        _ => return None,
-    })
-}
-
-fn cause_short(cause: u8) -> String {
-    match cause {
-        3 => "突发".to_string(),
-        6 => "激活".to_string(),
-        7 => "确认".to_string(),
-        10 => "终止".to_string(),
-        20 => "响应召唤".to_string(),
-        45 => "否定确认".to_string(),
-        47 => "未知 IOA".to_string(),
-        other => format!("原因 {other}"),
-    }
-}
-
-fn link_state_str(state: LinkState) -> &'static str {
-    match state {
-        LinkState::Reset => "reset",
-        LinkState::Available => "available",
-        LinkState::Busy => "busy",
-    }
+    let summary = describe_frame(frame, direction, |asdu| {
+        describe_asdu(asdu, station_config.address)
+    });
+    LogEntry::with_hex(direction, summary, frame.hex(link_config))
 }
 
 fn point_value_to_json(value: &PointValue) -> serde_json::Value {

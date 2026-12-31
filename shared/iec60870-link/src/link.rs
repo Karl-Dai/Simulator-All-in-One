@@ -40,6 +40,16 @@ pub enum LinkState {
     Busy,
 }
 
+impl std::fmt::Display for LinkState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Reset => "reset",
+            Self::Available => "available",
+            Self::Busy => "busy",
+        })
+    }
+}
+
 /// 主站功能码(PRM=1)。
 const FC_RESET_LINK: u8 = 0;
 const FC_RESET_FCB: u8 = 1;
@@ -55,6 +65,41 @@ const FC_NAK: u8 = 1;
 const FC_USER_DATA: u8 = 8;
 const FC_NO_DATA: u8 = 9;
 const FC_LINK_STATUS: u8 = 11;
+
+/// 101 和 102 的日志共用链路功能码，ASDU 交给各自的应用层描述。
+pub fn describe_frame(
+    frame: &Frame,
+    direction: &str,
+    describe_asdu: impl FnOnce(&[u8]) -> Option<String>,
+) -> String {
+    let prefix = if direction == "tx" { "TX" } else { "RX" };
+    let Some((cf, address)) = frame.header() else {
+        return format!("{prefix} {frame}");
+    };
+    let action = match (frame, cf.prm, cf.function) {
+        (Frame::Fixed { .. }, true, FC_RESET_LINK) => "复位链路",
+        (Frame::Fixed { .. }, true, FC_RESET_FCB) => "复位 FCB",
+        (Frame::Fixed { .. }, true, FC_REQUEST_STATUS) => "请求链路状态",
+        (Frame::Fixed { .. }, true, FC_REQUEST_PRIMARY) => "请求一级数据",
+        (Frame::Fixed { .. }, true, FC_REQUEST_SECONDARY) => "请求二级数据",
+        (Frame::Fixed { .. }, false, FC_ACK) => "肯定认可",
+        (Frame::Fixed { .. }, false, FC_NAK) => "否定认可",
+        (Frame::Fixed { .. }, false, FC_NO_DATA) => "无所请求的数据",
+        (Frame::Fixed { .. }, false, FC_LINK_STATUS) if cf.dfc => "链路忙",
+        (Frame::Fixed { .. }, false, FC_LINK_STATUS) => "链路状态",
+        (Frame::Variable { .. }, true, FC_SEND_CONFIRM) => "发送/确认用户数据",
+        (Frame::Variable { .. }, true, FC_SEND_NO_REPLY) => "发送/无回答用户数据",
+        (Frame::Variable { .. }, false, FC_USER_DATA) => "用户数据",
+        (_, true, other) => return format!("{prefix} 未知主站功能码 {other} addr={address}"),
+        (_, false, other) => return format!("{prefix} 未知子站功能码 {other} addr={address}"),
+    };
+    if let Frame::Variable { asdu, .. } = frame {
+        if let Some(desc) = describe_asdu(asdu) {
+            return format!("{prefix} {desc}");
+        }
+    }
+    format!("{prefix} {action} addr={address}")
+}
 
 /// 构造主站方向(PRM=1)的控制域。
 fn primary_control(function: u8, fcb: bool, fcv: bool) -> u8 {

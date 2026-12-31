@@ -680,3 +680,26 @@ pub fn decode_asdu102(
         pos,
     ))
 }
+
+/// 主站和子站通信日志中的应用层摘要。
+pub fn describe_asdu(bytes: &[u8], address: StationAddress) -> Option<String> {
+    let (asdu, _) = decode_asdu102(bytes, address).ok()?;
+    let type_name = match asdu.type_id {
+        M_IT_NA_1 => "累计量",
+        M_IT_TA_1 => "带 CP24Time2a 累计量",
+        M_IT_TC_1 => "带 CP56Time2a 累计量",
+        C_IT_NA_1 => "累计量召唤",
+        C_IT_TA_1 => "带 CP24Time2a 累计量召唤",
+        C_IT_TC_1 => "带 CP56Time2a 累计量召唤",
+        _ => return None,
+    };
+    let cause = match asdu.cause {
+        6 => "激活",
+        7 => "激活确认",
+        10 => "激活终止",
+        37 => "请求计数量",
+        45 => "否定确认",
+        other => &format!("原因 {other}"),
+    };
+    Some(format!("{type_name}{cause} CA={}", asdu.address.common_address))
+}
