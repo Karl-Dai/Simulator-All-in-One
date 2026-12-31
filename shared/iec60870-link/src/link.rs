@@ -71,14 +71,14 @@ fn primary_control(function: u8, fcb: bool, fcv: bool) -> u8 {
 }
 
 /// 构造子站方向(PRM=0)的控制域。
-fn secondary_control(function: u8, acd: bool, dfc: bool) -> u8 {
+fn secondary_control(function: u8, acd: bool) -> u8 {
     ControlField {
         dir: false,
         prm: false,
         fcb: false,
         fcv: false,
         acd,
-        dfc,
+        dfc: false,
         function,
     }
     .encode()
@@ -158,7 +158,7 @@ impl SlaveLink {
     /// 构造固定应答，在控制域通告一级数据。
     fn response(&self, function: u8) -> Frame {
         Frame::Fixed {
-            control: secondary_control(function, self.has_primary(), false),
+            control: secondary_control(function, self.has_primary()),
             address: self.params.address,
         }
     }
@@ -173,43 +173,25 @@ impl SlaveLink {
     /// 构造否定认可帧。
     fn nak(&self) -> Frame {
         Frame::Fixed {
-            control: secondary_control(FC_NAK, false, false),
+            control: secondary_control(FC_NAK, false),
             address: self.params.address,
-        }
-    }
-
-    /// 构造用户数据帧。
-    fn data(&self, asdu: Vec<u8>, acd: bool) -> Frame {
-        Frame::Variable {
-            control: secondary_control(FC_USER_DATA, acd, false),
-            address: self.params.address,
-            asdu,
         }
     }
 
     /// 处理一帧,返回需要回给主站的帧;不需要应答时返回 `None`。
     pub fn handle(&mut self, frame: &Frame) -> Option<Frame> {
-        let (control, address) = match frame {
-            Frame::Fixed { control, address } => (*control, *address),
-            Frame::Variable {
-                control, address, ..
-            } => (*control, *address),
-            Frame::Ack => return None,
-        };
-        if address != self.params.address {
-            return None;
-        }
-        let cf = ControlField::parse(control);
-        if !cf.prm {
+        let (cf, address) = frame.header()?;
+        if address != self.params.address || !cf.prm {
             return None;
         }
         // 仅 FCV=1 的发送/确认和轮询共享 FCB 序列及重发缓存。
         // 链路状态查询不得覆盖缓存，否则重复轮询会取走下一条数据。
-        let counted = matches!(
-            cf.function,
-            FC_SEND_CONFIRM | FC_REQUEST_PRIMARY | FC_REQUEST_SECONDARY
-        );
-        if counted && cf.fcv && cf.fcb != self.expected_fcb {
+        let counted = cf.fcv
+            && matches!(
+                cf.function,
+                FC_SEND_CONFIRM | FC_REQUEST_PRIMARY | FC_REQUEST_SECONDARY
+            );
+        if counted && cf.fcb != self.expected_fcb {
             return Some(self.last_reply.clone().unwrap_or_else(|| self.nak()));
         }
         let reply = match cf.function {
@@ -248,13 +230,17 @@ impl SlaveLink {
                     self.secondary.pop_front()
                 };
                 match pending {
-                    Some(asdu) => self.data(asdu, self.has_primary()),
+                    Some(asdu) => Frame::Variable {
+                        control: secondary_control(FC_USER_DATA, self.has_primary()),
+                        address,
+                        asdu,
+                    },
                     None => self.response(FC_NO_DATA),
                 }
             }
             _ => return Some(self.nak()),
         };
-        if counted && cf.fcv {
+        if counted {
             self.expected_fcb = !cf.fcb;
             self.last_reply = Some(reply.clone());
         }
@@ -356,7 +342,10 @@ impl MasterLink {
     pub fn poll(&mut self) -> Frame {
         match self.state {
             LinkState::Reset => self.reset_link(),
-            LinkState::Busy => self.request_status(),
+            LinkState::Busy => Frame::Fixed {
+                control: primary_control(FC_REQUEST_STATUS, false, false),
+                address: self.params.address,
+            },
             LinkState::Available => {
                 if let Some(last) = &self.last_sent {
                     return last.clone();
@@ -388,46 +377,23 @@ impl MasterLink {
 
     /// 处理子站应答,更新链路状态并返回对应事件。
     pub fn handle(&mut self, frame: &Frame) -> MasterEvent {
-        match frame {
-            Frame::Ack => {
-                self.last_acd = false;
-                self.last_sent = None;
-                if self.state == LinkState::Reset {
-                    self.state = LinkState::Available;
-                    MasterEvent::LinkOk
-                } else {
-                    MasterEvent::Ack {
-                        acd: false,
-                        dfc: false,
-                    }
-                }
+        let Some((cf, address)) = frame.header() else {
+            self.last_acd = false;
+            self.last_sent = None;
+            if self.state == LinkState::Reset {
+                self.state = LinkState::Available;
+                return MasterEvent::LinkOk;
             }
-            Frame::Fixed { control, address } => {
-                if *address != self.params.address {
-                    return MasterEvent::Unexpected {
-                        reason: "链路地址不匹配".to_string(),
-                    };
-                }
-                self.handle_secondary(*control, None)
-            }
-            Frame::Variable {
-                control,
-                address,
-                asdu,
-            } => {
-                if *address != self.params.address {
-                    return MasterEvent::Unexpected {
-                        reason: "链路地址不匹配".to_string(),
-                    };
-                }
-                self.handle_secondary(*control, Some(asdu.clone()))
-            }
+            return MasterEvent::Ack {
+                acd: false,
+                dfc: false,
+            };
+        };
+        if address != self.params.address {
+            return MasterEvent::Unexpected {
+                reason: "链路地址不匹配".to_string(),
+            };
         }
-    }
-
-    /// 处理子站方向(PRM=0)的控制域。
-    fn handle_secondary(&mut self, control: u8, asdu: Option<Vec<u8>>) -> MasterEvent {
-        let cf = ControlField::parse(control);
         if cf.prm {
             return MasterEvent::Unexpected {
                 reason: format!("收到主站方向帧,功能码 {}", cf.function),
@@ -441,13 +407,13 @@ impl MasterLink {
                 dfc: cf.dfc,
             },
             FC_USER_DATA => {
-                let Some(asdu) = asdu else {
+                let Frame::Variable { asdu, .. } = frame else {
                     return MasterEvent::Unexpected {
                         reason: "用户数据帧缺少 ASDU".to_string(),
                     };
                 };
                 MasterEvent::Data {
-                    asdu,
+                    asdu: asdu.clone(),
                     acd: cf.acd,
                     dfc: cf.dfc,
                 }
@@ -490,13 +456,5 @@ impl MasterLink {
     /// 把需要上送的用户数据排队。
     pub fn send_user_data(&mut self, asdu: Vec<u8>) {
         self.tx_queue.push_back(asdu);
-    }
-
-    /// 构造请求链路状态帧。
-    fn request_status(&self) -> Frame {
-        Frame::Fixed {
-            control: primary_control(FC_REQUEST_STATUS, false, false),
-            address: self.params.address,
-        }
     }
 }

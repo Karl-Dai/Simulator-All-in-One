@@ -46,12 +46,8 @@ impl LinkConfig {
         self.address_len as usize
     }
 
-    /// 校验地址域长度，返回合法长度或错误。
-    fn valid_address_size(&self) -> Result<usize, ParseError> {
-        match self.address_len {
-            1 | 2 => Ok(self.address_len as usize),
-            _ => Err(ParseError::InvalidAddressLength),
-        }
+    fn valid_address_size(&self) -> Option<usize> {
+        matches!(self.address_len, 1 | 2).then_some(self.address_size())
     }
 }
 
@@ -76,6 +72,19 @@ pub enum Frame {
         /// ASDU 字节。
         asdu: Vec<u8>,
     },
+}
+
+impl Frame {
+    /// 单字符确认没有控制域和链路地址。
+    pub fn header(&self) -> Option<(ControlField, u16)> {
+        match self {
+            Frame::Ack => None,
+            Frame::Fixed { control, address }
+            | Frame::Variable {
+                control, address, ..
+            } => Some((ControlField::parse(*control), *address)),
+        }
+    }
 }
 
 /// 帧解析错误。
@@ -118,21 +127,61 @@ pub fn checksum(bytes: &[u8]) -> u8 {
 ///
 /// 成功时返回帧和已消费的字节数。数据不完整时返回 [`ParseError::Incomplete`]。
 pub fn parse_frame(buf: &[u8], config: &LinkConfig) -> Result<(Frame, usize), ParseError> {
-    if buf.is_empty() {
+    let variable = match buf.first().copied() {
+        None => return Err(ParseError::Incomplete),
+        Some(ACK) => return Ok((Frame::Ack, 1)),
+        Some(START_FIXED) => false,
+        Some(START_VARIABLE) => true,
+        _ => return Err(ParseError::BadStartByte),
+    };
+    let addr_len = config
+        .valid_address_size()
+        .ok_or(ParseError::InvalidAddressLength)?;
+    // 两种帧的校验范围相同，均从控制域开始，至校验和之前结束。
+    let (start, length) = if variable {
+        if buf.len() < HEADER_LEN {
+            return Err(ParseError::Incomplete);
+        }
+        let length = buf[1] as usize;
+        if buf[2] != buf[1] || length < 1 + addr_len {
+            return Err(ParseError::BadLength);
+        }
+        if buf[3] != START_VARIABLE {
+            return Err(ParseError::BadStartByte);
+        }
+        (HEADER_LEN, length)
+    } else {
+        (1, 1 + addr_len)
+    };
+    let total = start + length + 2;
+    if buf.len() < total {
         return Err(ParseError::Incomplete);
     }
-    match buf[0] {
-        ACK => Ok((Frame::Ack, 1)),
-        START_FIXED => {
-            let addr_len = config.valid_address_size()?;
-            parse_fixed(buf, addr_len)
-        }
-        START_VARIABLE => {
-            let addr_len = config.valid_address_size()?;
-            parse_variable(buf, addr_len)
-        }
-        _ => Err(ParseError::BadStartByte),
+    if buf[total - 1] != END {
+        return Err(ParseError::BadEndByte);
     }
+    let body = &buf[start..start + length];
+    let actual = buf[total - 2];
+    let expected = checksum(body);
+    if actual != expected {
+        return Err(ParseError::BadChecksum { expected, actual });
+    }
+    let control = body[0];
+    let address = if addr_len == 1 {
+        u16::from(body[1])
+    } else {
+        u16::from_le_bytes([body[1], body[2]])
+    };
+    let frame = if variable {
+        Frame::Variable {
+            control,
+            address,
+            asdu: body[1 + addr_len..].to_vec(),
+        }
+    } else {
+        Frame::Fixed { control, address }
+    };
+    Ok((frame, total))
 }
 
 /// 编码一帧。
@@ -141,118 +190,36 @@ pub fn parse_frame(buf: &[u8], config: &LinkConfig) -> Result<(Frame, usize), Pa
 /// 不是 1 或 2 时返回 [`EncodeError::InvalidAddressLength`]。可变帧的长度超过 255
 /// 时返回 [`EncodeError::FrameTooLong`]。
 pub fn encode_frame(frame: &Frame, config: &LinkConfig) -> Result<Vec<u8>, EncodeError> {
-    match frame {
-        Frame::Ack => Ok(vec![ACK]),
-        Frame::Fixed { control, address } => {
-            let addr_len = encode_address_size(config)?;
-            let mut out = Vec::with_capacity(4 + addr_len);
-            out.push(START_FIXED);
-            out.push(*control);
-            push_address(&mut out, *address, addr_len);
-            let sum = checksum(&out[1..]);
-            out.push(sum);
-            out.push(END);
-            Ok(out)
-        }
+    let (control, address, asdu) = match frame {
+        Frame::Ack => return Ok(vec![ACK]),
+        Frame::Fixed { control, address } => (control, address, None),
         Frame::Variable {
             control,
             address,
             asdu,
-        } => {
-            let addr_len = encode_address_size(config)?;
-            let length = 1 + addr_len + asdu.len();
-            if length > u8::MAX as usize {
-                return Err(EncodeError::FrameTooLong);
-            }
-            let length = length as u8;
-            let mut out = Vec::with_capacity(OVERHEAD + length as usize);
-            out.extend_from_slice(&[START_VARIABLE, length, length, START_VARIABLE]);
-            out.push(*control);
-            push_address(&mut out, *address, addr_len);
-            out.extend_from_slice(asdu);
-            let sum = checksum(&out[HEADER_LEN..]);
-            out.push(sum);
-            out.push(END);
-            Ok(out)
-        }
-    }
-}
-
-/// 校验编码用的地址域长度，返回合法长度或错误。
-fn encode_address_size(config: &LinkConfig) -> Result<usize, EncodeError> {
-    match config.address_len {
-        1 | 2 => Ok(config.address_len as usize),
-        _ => Err(EncodeError::InvalidAddressLength),
-    }
-}
-
-/// 解析固定帧。总长度为 `4 + addr_len`。
-fn parse_fixed(buf: &[u8], addr_len: usize) -> Result<(Frame, usize), ParseError> {
-    let total = 4 + addr_len;
-    if buf.len() < total {
-        return Err(ParseError::Incomplete);
-    }
-    let control = buf[1];
-    let address = read_address(&buf[2..2 + addr_len]);
-    let actual = buf[2 + addr_len];
-    let expected = checksum(&buf[1..2 + addr_len]);
-    if buf[3 + addr_len] != END {
-        return Err(ParseError::BadEndByte);
-    }
-    if actual != expected {
-        return Err(ParseError::BadChecksum { expected, actual });
-    }
-    Ok((Frame::Fixed { control, address }, total))
-}
-
-/// 解析可变帧，先校验 68 L L 68，再按 L 定位校验和。
-fn parse_variable(buf: &[u8], addr_len: usize) -> Result<(Frame, usize), ParseError> {
-    if buf.len() < HEADER_LEN {
-        return Err(ParseError::Incomplete);
-    }
-    let length = buf[1] as usize;
-    if buf[2] != buf[1] || length < 1 + addr_len {
-        return Err(ParseError::BadLength);
-    }
-    if buf[3] != START_VARIABLE {
-        return Err(ParseError::BadStartByte);
-    }
-    let total = OVERHEAD + length;
-    if buf.len() < total {
-        return Err(ParseError::Incomplete);
-    }
-    if buf[total - 1] != END {
-        return Err(ParseError::BadEndByte);
-    }
-    let body = &buf[HEADER_LEN..HEADER_LEN + length];
-    let actual = buf[total - 2];
-    let expected = checksum(body);
-    if actual != expected {
-        return Err(ParseError::BadChecksum { expected, actual });
-    }
-    let frame = Frame::Variable {
-        control: body[0],
-        address: read_address(&body[1..1 + addr_len]),
-        asdu: body[1 + addr_len..].to_vec(),
+        } => (control, address, Some(asdu.as_slice())),
     };
-    Ok((frame, total))
-}
-
-/// 读取地址域，低字节在前。`bytes` 长度为 1 或 2。
-fn read_address(bytes: &[u8]) -> u16 {
-    let mut address = bytes[0] as u16;
-    if bytes.len() == 2 {
-        address |= (bytes[1] as u16) << 8;
-    }
-    address
-}
-
-/// 写入地址域，低字节在前。`addr_len` 为 1 或 2。
-fn push_address(out: &mut Vec<u8>, address: u16, addr_len: usize) {
-    out.push((address & 0xFF) as u8);
-    if addr_len == 2 {
-        out.push(((address >> 8) & 0xFF) as u8);
-    }
+    let addr_len = config
+        .valid_address_size()
+        .ok_or(EncodeError::InvalidAddressLength)?;
+    let mut out = if let Some(data) = asdu {
+        let length =
+            u8::try_from(1 + addr_len + data.len()).map_err(|_| EncodeError::FrameTooLong)?;
+        let mut out = Vec::with_capacity(OVERHEAD + length as usize);
+        out.extend_from_slice(&[START_VARIABLE, length, length, START_VARIABLE]);
+        out
+    } else {
+        let mut out = Vec::with_capacity(4 + addr_len);
+        out.push(START_FIXED);
+        out
+    };
+    let start = out.len();
+    out.push(*control);
+    out.extend_from_slice(&address.to_le_bytes()[..addr_len]);
+    out.extend_from_slice(asdu.unwrap_or_default());
+    out.push(checksum(&out[start..]));
+    out.push(END);
+    Ok(out)
 }
 
 /// 控制域位解析与编码。
@@ -296,21 +263,17 @@ impl ControlField {
         if self.dir {
             out |= 0x80;
         }
-        if self.prm {
+        let (bit5, bit4) = if self.prm {
             out |= 0x40;
-            if self.fcb {
-                out |= 0x20;
-            }
-            if self.fcv {
-                out |= 0x10;
-            }
+            (self.fcb, self.fcv)
         } else {
-            if self.acd {
-                out |= 0x20;
-            }
-            if self.dfc {
-                out |= 0x10;
-            }
+            (self.acd, self.dfc)
+        };
+        if bit5 {
+            out |= 0x20;
+        }
+        if bit4 {
+            out |= 0x10;
         }
         out
     }
