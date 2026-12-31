@@ -116,11 +116,12 @@ async fn main() -> std::io::Result<()> {
     let mut sent = false;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     loop {
-        if tokio::time::Instant::now() >= deadline {
-            break;
-        }
         tokio::select! {
             _ = ticker.tick() => {
+                // 到期后不再发送一帧随即断开，避免漏读最后的轮询应答。
+                if tokio::time::Instant::now() >= deadline {
+                    break;
+                }
                 // 先推进超时计时,到点时重发上一帧;否则按轮询节奏发下一帧。
                 let frame = match station.tick(200) {
                     Some(frame) => Some(frame),

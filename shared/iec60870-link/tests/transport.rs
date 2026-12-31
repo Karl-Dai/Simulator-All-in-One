@@ -2,8 +2,8 @@
 
 use std::time::Duration;
 
-use iec101_core::ft12::{encode_frame, Frame, LinkConfig};
-use iec101_core::transport::{FrameConnection, Parity, SerialSettings};
+use iec60870_link::ft12::{encode_frame, Frame, LinkConfig};
+use iec60870_link::transport::FrameConnection;
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
 
@@ -200,28 +200,43 @@ async fn peer_is_non_empty() {
     assert!(server_peer.starts_with("tcp "));
 }
 
+#[cfg(unix)]
 #[tokio::test]
-#[ignore = "需要真实串口或伪终端，默认不执行"]
 async fn serial_roundtrip_over_pty() {
-    // 需要真实串口或 `pty`（伪终端）。`macOS` 上可用
-    // `socat -d -d pty,raw,echo=0 pty,raw,echo=0`
-    // 创建一对伪终端，把其中一个路径填入 `port` 字段。
+    use iec60870_link::transport::{Parity, SerialSettings};
+    use serialport::{SerialPort, TTYPort};
+    use std::io::{Read, Write};
+
+    let (mut peer, slave) = TTYPort::pair().unwrap();
     let settings = SerialSettings {
-        port: "/dev/tty.usbserial".to_string(),
+        port: slave.name().unwrap(),
+        // macOS 伪终端不支持 IOSSIOSPEED。仅在此测试中跳过自定义波特率。
+        #[cfg(target_os = "macos")]
+        baud_rate: 0,
+        parity: Parity::None,
         ..Default::default()
     };
+    drop(slave);
+    peer.set_timeout(Duration::from_secs(2)).unwrap();
     let mut conn = FrameConnection::open_serial(&settings).await.unwrap();
-    assert!(!conn.peer().is_empty());
-
     let cfg = LinkConfig::new(1);
-    let frame = Frame::Fixed {
-        control: 0x40,
-        address: 0x01,
-    };
+    let bytes = [0x68, 4, 4, 0x68, 0x73, 1, 0x64, 1, 0xd9, 0x16];
+    peer.write_all(&bytes).unwrap();
+    let frame = tokio::time::timeout(Duration::from_secs(2), conn.read_frame(&cfg))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        frame,
+        Frame::Variable {
+            control: 0x73,
+            address: 1,
+            asdu: vec![0x64, 1]
+        }
+    );
     conn.write_frame(&frame, &cfg).await.unwrap();
-    let received = conn.read_frame(&cfg).await.unwrap();
-    assert_eq!(received, frame);
-
-    // 校验 `Parity` 默认值为偶校验。
+    let mut received = [0; 10];
+    peer.read_exact(&mut received).unwrap();
+    assert_eq!(received, bytes);
     assert_eq!(SerialSettings::default().parity, Parity::Even);
 }

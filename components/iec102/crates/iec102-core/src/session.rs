@@ -441,10 +441,19 @@ impl MasterStation102 {
         }
     }
 
+    /// 主站窗口与会话共用链路状态。
+    pub fn link_state(&self) -> crate::link::LinkState {
+        self.link.state()
+    }
+
     /// 处理子站应答帧。
     pub fn handle_frame(&mut self, frame: &Frame) {
         self.stats.frames_rx += 1;
-        match self.link.handle(frame) {
+        let event = self.link.handle(frame);
+        if !self.link.waiting_ack() {
+            self.wait_elapsed_ms = 0;
+        }
+        match event {
             MasterEvent::LinkOk => {
                 self.events.push(MasterEvent102::LinkOk);
             }

@@ -536,7 +536,9 @@ fn describe_frame(frame: &Frame, direction: &str, station_config: &StationConfig
                 match cf.function {
                     0 => "肯定认可",
                     1 => "否定认可",
-                    11 => "链路忙",
+                    9 => "无所请求的数据",
+                    11 if cf.dfc => "链路忙",
+                    11 => "链路状态",
                     other => return format!("{prefix} 未知子站功能码 {other} addr={address}"),
                 }
             };
@@ -550,7 +552,7 @@ fn describe_frame(frame: &Frame, direction: &str, station_config: &StationConfig
             let cf = ControlField::parse(*control);
             let action = if cf.prm {
                 match cf.function {
-                    2 => "发送/确认用户数据",
+                    3 => "发送/确认用户数据",
                     4 => "发送/无回答用户数据",
                     other => return format!("{prefix} 未知主站功能码 {other} addr={address}"),
                 }

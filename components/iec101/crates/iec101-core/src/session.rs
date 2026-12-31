@@ -370,10 +370,13 @@ impl SlaveStation {
         }
         // 先让链路层判重:只有新帧的 ASDU 才会入队,重复帧只重发上一次应答。
         // 会话再从链路层取出待处理 ASDU,保证业务只执行一次。
-        let reply = self.link.handle(frame);
+        let mut reply = self.link.handle(frame);
         while let Some(asdu) = self.link.take_command() {
             self.stats.asdu_rx += 1;
             self.handle_asdu(&asdu);
+            if reply.is_some() {
+                reply = Some(self.link.command_ack());
+            }
         }
         if reply.is_some() {
             self.stats.frames_tx += 1;
@@ -654,10 +657,19 @@ impl MasterStation {
         }
     }
 
+    /// 主站窗口与会话共用链路状态。
+    pub fn link_state(&self) -> crate::link::LinkState {
+        self.link.state()
+    }
+
     /// 处理子站应答帧。
     pub fn handle_frame(&mut self, frame: &Frame) {
         self.stats.frames_rx += 1;
-        match self.link.handle(frame) {
+        let event = self.link.handle(frame);
+        if !self.link.waiting_ack() {
+            self.wait_elapsed_ms = 0;
+        }
+        match event {
             MasterEvent::LinkOk => {
                 self.events.push(MasterEvent101::LinkOk);
             }

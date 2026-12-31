@@ -2,8 +2,8 @@
 //!
 //! 主站与子站两个状态机在内存里互相对发,不经过网络或串口。
 
-use iec101_core::ft12::{ControlField, Frame};
-use iec101_core::link::{LinkParams, LinkState, MasterEvent, MasterLink, SlaveLink};
+use iec60870_link::ft12::{ControlField, Frame};
+use iec60870_link::link::{LinkParams, LinkState, MasterEvent, MasterLink, SlaveLink};
 
 const ADDRESS: u16 = 0x01;
 
@@ -118,7 +118,7 @@ fn secondary_data_polling_twice() {
 }
 
 #[test]
-fn primary_takes_priority_over_secondary() {
+fn class_two_response_signals_pending_class_one() {
     let mut m = master();
     let mut s = slave();
     sync(&mut m, &mut s);
@@ -128,11 +128,11 @@ fn primary_takes_priority_over_secondary() {
 
     let first = m.poll();
     let data = data_of(exchange(&mut m, &mut s, &first));
-    assert_eq!(data.map(|(asdu, _, _)| asdu), Some(vec![0xAA]));
+    assert_eq!(data, Some((vec![0xBB], true, false)));
 
     let second = m.poll();
     let data = data_of(exchange(&mut m, &mut s, &second));
-    assert_eq!(data.map(|(asdu, _, _)| asdu), Some(vec![0xBB]));
+    assert_eq!(data, Some((vec![0xAA], false, false)));
 
     assert_eq!(s.pending(), (0, 0));
 }
@@ -147,6 +147,14 @@ fn acd_set_until_last_primary() {
     s.push_primary(vec![0x02]);
     s.push_primary(vec![0x03]);
 
+    let poll = m.poll();
+    assert_eq!(
+        exchange(&mut m, &mut s, &poll),
+        Some(MasterEvent::Ack {
+            acd: true,
+            dfc: false
+        })
+    );
     let expected = [(0x01, true), (0x02, true), (0x03, false)];
     for (asdu_byte, want_acd) in expected {
         let frame = m.poll();
@@ -202,14 +210,14 @@ fn fcb_starts_at_one_after_reset() {
 
     m.send_user_data(vec![0x01]);
     let first = m.poll();
-    assert_eq!(fcb_of(&first), true);
+    assert!(fcb_of(&first));
 
     // 确认第一帧后再发第二帧,FCB 翻转为 0。
     let reply = reply_of(&mut s, &first);
     assert!(matches!(m.handle(&reply), MasterEvent::Ack { .. }));
     m.send_user_data(vec![0x02]);
     let second = m.poll();
-    assert_eq!(fcb_of(&second), false);
+    assert!(!fcb_of(&second));
 }
 
 #[test]
@@ -220,7 +228,7 @@ fn slave_accepts_first_frame_after_reset() {
 
     m.send_user_data(vec![0x10]);
     let frame = m.poll();
-    assert_eq!(fcb_of(&frame), true);
+    assert!(fcb_of(&frame));
 
     // 复位后的第一帧必须被接受,不能判成重复帧。
     let reply = reply_of(&mut s, &frame);
@@ -263,7 +271,7 @@ fn fcb_restarts_at_one_after_second_reset() {
 
     m.send_user_data(vec![0x03]);
     let frame = m.poll();
-    assert_eq!(fcb_of(&frame), true);
+    assert!(fcb_of(&frame));
 }
 
 #[test]

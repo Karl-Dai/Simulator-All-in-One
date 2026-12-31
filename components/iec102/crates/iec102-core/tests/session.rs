@@ -33,7 +33,7 @@ fn slave(points: Vec<CounterPoint>) -> SlaveStation102 {
     SlaveStation102::new(config(), points)
 }
 
-/// 构造一帧累计量召唤（功能码 2，FCB=1）。
+/// 构造一帧累计量召唤（功能码 3，FCB=1）。
 fn counter_interrogation_frame(qcc: Qcc) -> Frame {
     let asdu = Asdu102 {
         type_id: 120,
@@ -53,7 +53,7 @@ fn counter_interrogation_frame(qcc: Qcc) -> Frame {
             fcv: true,
             acd: false,
             dfc: false,
-            function: 2,
+            function: 3,
         }
         .encode(),
         address: LINK_ADDRESS,
@@ -173,7 +173,7 @@ fn common_address_mismatch_is_rejected() {
             fcv: true,
             acd: false,
             dfc: false,
-            function: 2,
+            function: 3,
         }
         .encode(),
         address: LINK_ADDRESS,

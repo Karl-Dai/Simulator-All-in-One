@@ -137,6 +137,11 @@ jobs:
             linux) go test -race -tags 'webkit2_41 simlab_suite' ./... ;;
             windows) CGO_ENABLED=0 go test -tags simlab_suite ./... ;;
           esac
+      - name: IEC 101 and 102 shared link and session tests
+        run: |
+          cargo test --locked --manifest-path shared/iec60870-link/Cargo.toml
+          cargo test --locked --manifest-path components/iec101/Cargo.toml -p iec101-core
+          cargo test --locked --manifest-path components/iec102/Cargo.toml -p iec102-core
       - name: Shared storage crate and harness tests
         run: |
           cargo test --manifest-path storage/rust/Cargo.toml

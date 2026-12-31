@@ -1,6 +1,6 @@
 //! FT1.2 帧编解码集成测试。
 
-use iec102_core::ft12::{
+use iec60870_link::ft12::{
     checksum, encode_frame, parse_frame, ControlField, EncodeError, Frame, LinkConfig, ParseError,
 };
 
@@ -27,14 +27,29 @@ fn ack_encode_and_parse() {
 #[test]
 fn ack_consumes_one_byte_when_followed_by_frame() {
     let cfg = LinkConfig::new(1);
-    let fixed = encode_exact(&Frame::Fixed { control: 0x40, address: 0x01 }, &cfg);
+    let fixed = encode_exact(
+        &Frame::Fixed {
+            control: 0x40,
+            address: 0x01,
+        },
+        &cfg,
+    );
     let mut buf = vec![0xE5];
     buf.extend_from_slice(&fixed);
 
     let (frame, used) = parse_frame(&buf, &cfg).unwrap();
     assert_eq!(frame, Frame::Ack);
     assert_eq!(used, 1);
-    assert_eq!(parse_exact(&buf[used..], &cfg), (Frame::Fixed { control: 0x40, address: 0x01 }, fixed.len()));
+    assert_eq!(
+        parse_exact(&buf[used..], &cfg),
+        (
+            Frame::Fixed {
+                control: 0x40,
+                address: 0x01
+            },
+            fixed.len()
+        )
+    );
 }
 
 #[test]
@@ -73,20 +88,7 @@ fn variable_frame_roundtrip_one_byte_asdu() {
         asdu: vec![0x64],
     };
     let encoded = encode_exact(&frame, &cfg);
-    let length = 1 + 1 + 1; // 控制域 + 地址域 + ASDU
-    assert_eq!(encoded.len(), 7 + length);
-    assert_eq!(encoded[0], 0x68);
-    // 第 2 到第 5 字节冗余发送同一个 L。
-    assert_eq!(encoded[1], length as u8);
-    assert_eq!(encoded[2], length as u8);
-    assert_eq!(encoded[3], length as u8);
-    assert_eq!(encoded[4], length as u8);
-    assert_eq!(encoded[5], 0x6B);
-    assert_eq!(encoded[6], 0x01);
-    assert_eq!(encoded[7], 0x64);
-    let expected_cs = checksum(&[0x6B, 0x01, 0x64]);
-    assert_eq!(encoded[8], expected_cs);
-    assert_eq!(encoded[9], 0x16);
+    assert_eq!(encoded, [0x68, 3, 3, 0x68, 0x6b, 1, 0x64, 0xd0, 0x16]);
     assert_eq!(parse_exact(&encoded, &cfg), (frame, encoded.len()));
 }
 
@@ -101,18 +103,11 @@ fn variable_frame_roundtrip_100_byte_asdu() {
     };
     let encoded = encode_exact(&frame, &cfg);
     let length = 1 + 2 + 100;
-    assert_eq!(encoded.len(), 7 + length);
-    // 四个长度字节都等于 L。
-    assert_eq!(encoded[1], length as u8);
-    assert_eq!(encoded[2], length as u8);
-    assert_eq!(encoded[3], length as u8);
-    assert_eq!(encoded[4], length as u8);
-    // 地址低字节在前：0xEF, 0xBE。
-    assert_eq!(encoded[6], 0xEF);
-    assert_eq!(encoded[7], 0xBE);
-    let expected_cs = checksum(&encoded[5..5 + length]);
-    assert_eq!(encoded[5 + length], expected_cs);
-    assert_eq!(encoded[6 + length], 0x16);
+    assert_eq!(encoded.len(), 6 + length);
+    assert_eq!(&encoded[..4], &[0x68, length as u8, length as u8, 0x68]);
+    assert_eq!(&encoded[5..7], &[0xef, 0xbe]);
+    assert_eq!(encoded[4 + length], checksum(&encoded[4..4 + length]));
+    assert_eq!(encoded[5 + length], 0x16);
     assert_eq!(parse_exact(&encoded, &cfg), (frame, encoded.len()));
 }
 
@@ -126,27 +121,18 @@ fn hand_crafted_variable_frame_hex() {
     };
     let encoded = encode_exact(&frame, &cfg);
     // L = 1（控制域）+ 1（地址域）+ 2（ASDU）= 4。
-    let expected_cs = checksum(&[0x73, 0x01, 0x64, 0x01]);
-    assert_eq!(
-        encoded,
-        vec![0x68, 0x04, 0x04, 0x04, 0x04, 0x73, 0x01, 0x64, 0x01, expected_cs, 0x16]
-    );
-    assert_eq!(parse_exact(&encoded, &cfg), (frame, encoded.len()));
+    let wire = [0x68, 4, 4, 0x68, 0x73, 1, 0x64, 1, 0xd9, 0x16];
+    assert_eq!(encoded, wire);
+    assert_eq!(parse_exact(&wire, &cfg), (frame, wire.len()));
 }
 
 #[test]
 fn inconsistent_length_bytes_are_bad_length() {
     let cfg = LinkConfig::new(1);
-    // 基础帧的四个长度字节都是 0x03，逐个改成 0x04 验证严格校验。
-    for bad_index in 2..=4 {
-        let mut buf = vec![0x68, 0x03, 0x03, 0x03, 0x03, 0x73, 0x01, 0x64, 0x01, 0x05, 0x16];
-        buf[bad_index] = 0x04;
-        assert_eq!(
-            parse_frame(&buf, &cfg),
-            Err(ParseError::BadLength),
-            "第 {} 字节与第 2 字节不一致应返回 BadLength",
-            bad_index
-        );
+    for bad_index in 1..=2 {
+        let mut buf = [0x68, 3, 3, 0x68, 0x73, 1, 0x64, 0xd8, 0x16];
+        buf[bad_index] = 4;
+        assert_eq!(parse_frame(&buf, &cfg), Err(ParseError::BadLength));
     }
 }
 
@@ -170,9 +156,9 @@ fn variable_frame_too_long_returns_error() {
     let encoded = encode_exact(&frame, &cfg);
     assert_eq!(encoded[1], 255);
     assert_eq!(encoded[2], 255);
-    assert_eq!(encoded[3], 255);
-    assert_eq!(encoded[4], 255);
-    assert_eq!(encoded.len(), 7 + 255);
+    assert_eq!(encoded[3], 0x68);
+    assert_eq!(encoded.len(), 6 + 255);
+    assert_eq!(parse_exact(&encoded, &cfg), (frame, 261));
 }
 
 #[test]
@@ -180,7 +166,13 @@ fn encode_with_invalid_address_length_returns_error() {
     for len in [0u8, 3, 255] {
         let cfg = LinkConfig::new(len);
         assert_eq!(
-            encode_frame(&Frame::Fixed { control: 0x40, address: 0x01 }, &cfg),
+            encode_frame(
+                &Frame::Fixed {
+                    control: 0x40,
+                    address: 0x01
+                },
+                &cfg
+            ),
             Err(EncodeError::InvalidAddressLength)
         );
         assert_eq!(
@@ -266,7 +258,7 @@ fn bad_end_byte_variable_frame() {
 fn bad_length_smaller_than_content() {
     let cfg = LinkConfig::new(1);
     // L = 0，但控制域加地址域至少需要 2 字节。
-    let buf = vec![0x68, 0x00, 0x00, 0x00, 0x00, 0x40, 0x01, 0x41, 0x16];
+    let buf = vec![0x68, 0x00, 0x00, 0x68, 0x40, 0x01, 0x41, 0x16];
     assert_eq!(parse_frame(&buf, &cfg), Err(ParseError::BadLength));
 }
 
@@ -274,7 +266,7 @@ fn bad_length_smaller_than_content() {
 fn bad_length_smaller_than_content_two_byte_address() {
     let cfg = LinkConfig::new(2);
     // L = 2，但控制域加 2 字节地址至少需要 3 字节。
-    let buf = vec![0x68, 0x02, 0x02, 0x02, 0x02, 0x40, 0x01, 0x02, 0x00, 0x16];
+    let buf = vec![0x68, 0x02, 0x02, 0x68, 0x40, 0x01, 0x02, 0x00, 0x16];
     assert_eq!(parse_frame(&buf, &cfg), Err(ParseError::BadLength));
 }
 
@@ -283,7 +275,13 @@ fn incomplete_frames() {
     let cfg = LinkConfig::new(1);
     assert_eq!(parse_frame(&[], &cfg), Err(ParseError::Incomplete));
 
-    let fixed = encode_exact(&Frame::Fixed { control: 0x40, address: 0x01 }, &cfg);
+    let fixed = encode_exact(
+        &Frame::Fixed {
+            control: 0x40,
+            address: 0x01,
+        },
+        &cfg,
+    );
     assert_eq!(parse_frame(&fixed[..2], &cfg), Err(ParseError::Incomplete));
 
     let variable = encode_exact(
@@ -295,9 +293,15 @@ fn incomplete_frames() {
         &cfg,
     );
     // 只给前 3 字节。
-    assert_eq!(parse_frame(&variable[..3], &cfg), Err(ParseError::Incomplete));
+    assert_eq!(
+        parse_frame(&variable[..3], &cfg),
+        Err(ParseError::Incomplete)
+    );
     // 只给启动字符和长度域。
-    assert_eq!(parse_frame(&variable[..5], &cfg), Err(ParseError::Incomplete));
+    assert_eq!(
+        parse_frame(&variable[..4], &cfg),
+        Err(ParseError::Incomplete)
+    );
 }
 
 #[test]
@@ -335,7 +339,7 @@ fn invalid_address_length() {
             parse_frame(&fixed, &cfg),
             Err(ParseError::InvalidAddressLength)
         );
-        let variable = [0x68, 0x03, 0x03, 0x03, 0x03, 0x40, 0x01, 0x01, 0x41, 0x16];
+        let variable = [0x68, 0x03, 0x03, 0x68, 0x40, 0x01, 0x01, 0x42, 0x16];
         assert_eq!(
             parse_frame(&variable, &cfg),
             Err(ParseError::InvalidAddressLength)

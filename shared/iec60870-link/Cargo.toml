@@ -1,0 +1,15 @@
+[package]
+name = "iec60870-link"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.77.2"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["net", "io-util"] }
+serialport = "4.10"
+tokio-serial = "5.5"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt", "time"] }

@@ -193,19 +193,12 @@ async fn run_loop(
     let link_config = LinkConfig::new(station_config.link.address_len);
     let interval_ms = station_config.poll_interval_ms.max(1);
     let mut timer = tokio::time::interval(std::time::Duration::from_millis(interval_ms));
-    let mut link_state = LinkState::Reset;
 
     loop {
         tokio::select! {
             result = connection.read_frame(&link_config) => {
                 match result {
                     Ok(frame) => {
-                        if let Some(control) = frame_control(&frame) {
-                            let cf = ControlField::parse(control);
-                            if !cf.prm && cf.function == 11 {
-                                link_state = LinkState::Busy;
-                            }
-                        }
                         let entry = frame_log_entry("rx", &frame, &link_config, &station_config);
                         push_log(&app, &shared, entry);
                         station.handle_frame(&frame);
@@ -254,7 +247,6 @@ async fn run_loop(
         for event in station.drain_events() {
             match event {
                 MasterEvent102::LinkOk => {
-                    link_state = LinkState::Available;
                     push_log(&app, &shared, LogEntry::new("info", "链路可用"));
                 }
                 MasterEvent102::InterrogationStarted => {
@@ -302,7 +294,7 @@ async fn run_loop(
         let stats = station.stats();
         let snapshot = if let Ok(mut guard) = shared.lock() {
             guard.link_state = if guard.connected {
-                link_state_str(link_state).to_string()
+                link_state_str(station.link_state()).to_string()
             } else {
                 "idle".to_string()
             };
@@ -373,14 +365,6 @@ fn describe_transport(transport: &TransportConfig) -> String {
     }
 }
 
-fn frame_control(frame: &Frame) -> Option<u8> {
-    match frame {
-        Frame::Fixed { control, .. } => Some(*control),
-        Frame::Variable { control, .. } => Some(*control),
-        Frame::Ack => None,
-    }
-}
-
 fn frame_log_entry(
     direction: &str,
     frame: &Frame,
@@ -418,7 +402,9 @@ fn describe_frame(frame: &Frame, direction: &str, station_config: &StationConfig
                 match cf.function {
                     0 => "肯定认可",
                     1 => "否定认可",
-                    11 => "链路忙",
+                    9 => "无所请求的数据",
+                    11 if cf.dfc => "链路忙",
+                    11 => "链路状态",
                     other => return format!("{prefix} 未知子站功能码 {other} addr={address}"),
                 }
             };
@@ -432,7 +418,7 @@ fn describe_frame(frame: &Frame, direction: &str, station_config: &StationConfig
             let cf = ControlField::parse(*control);
             let action = if cf.prm {
                 match cf.function {
-                    2 => "发送/确认用户数据",
+                    3 => "发送/确认用户数据",
                     4 => "发送/无回答用户数据",
                     other => return format!("{prefix} 未知主站功能码 {other} addr={address}"),
                 }

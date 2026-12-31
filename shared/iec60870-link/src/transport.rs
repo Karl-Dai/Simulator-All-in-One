@@ -187,9 +187,7 @@ impl FrameConnection {
             .data_bits(data_bits)
             .parity(parity)
             .stop_bits(stop_bits);
-        let stream = builder
-            .open_native_async()
-            .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+        let stream = builder.open_native_async().map_err(io::Error::other)?;
         Ok(Self::new(
             Transport::Serial(stream),
             format!("serial {}", settings.port),
@@ -216,7 +214,9 @@ impl FrameConnection {
                         ));
                     }
                     self.buffer.extend_from_slice(&chunk[..read]);
-                    self.stats.bytes_read.fetch_add(read as u64, Ordering::Relaxed);
+                    self.stats
+                        .bytes_read
+                        .fetch_add(read as u64, Ordering::Relaxed);
                 }
                 Err(ParseError::InvalidAddressLength) => {
                     return Err(io::Error::new(
@@ -239,8 +239,9 @@ impl FrameConnection {
 
     /// 编码并写出一帧。
     pub async fn write_frame(&mut self, frame: &Frame, config: &LinkConfig) -> io::Result<()> {
-        let bytes = encode_frame(frame, config)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, format!("帧编码失败: {e:?}")))?;
+        let bytes = encode_frame(frame, config).map_err(|e| {
+            io::Error::new(io::ErrorKind::InvalidInput, format!("帧编码失败: {e:?}"))
+        })?;
         self.write_bytes(&bytes).await?;
         self.stats.frames_written.fetch_add(1, Ordering::Relaxed);
         Ok(())
@@ -249,7 +250,9 @@ impl FrameConnection {
     /// 直接写原始字节，供需要精确控制报文的测试使用。
     pub async fn write_bytes(&mut self, bytes: &[u8]) -> io::Result<()> {
         self.transport.write_all(bytes).await?;
-        self.stats.bytes_written.fetch_add(bytes.len() as u64, Ordering::Relaxed);
+        self.stats
+            .bytes_written
+            .fetch_add(bytes.len() as u64, Ordering::Relaxed);
         Ok(())
     }
 
@@ -258,7 +261,7 @@ impl FrameConnection {
         self.stats.snapshot()
     }
 
-    /// 对端地址描述，用于界面展示，例如 `tcp 127.0.0.1:2402`。
+    /// 对端地址描述，用于界面展示，例如 `tcp 127.0.0.1:2401`。
     pub fn peer(&self) -> String {
         self.peer.clone()
     }

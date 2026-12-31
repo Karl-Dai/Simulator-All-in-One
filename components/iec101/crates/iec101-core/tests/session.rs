@@ -160,7 +160,8 @@ fn set_value_type_mismatch_then_spontaneous_update() {
     assert!(s.set_value(1, PointValue::Bool(true)));
     assert!(s.drain_events().contains(&StationEvent::PointChanged { ioa: 1 }));
 
-    // 下一次轮询主站收到突发数据。
+    // 二级轮询收到 ACD，再请求一级数据。
+    step(&mut m, &mut s);
     step(&mut m, &mut s);
     assert!(m.drain_events().contains(&MasterEvent101::PointUpdate {
         ioa: 1,
@@ -180,44 +181,14 @@ fn repeated_interrogate_returns_false() {
 }
 
 #[test]
-fn unsupported_type_increments_errors_and_master_command_failed() {
+fn unknown_ioa_increments_errors_and_master_command_failed() {
     let mut m = master();
     let mut s = slave(vec![]);
 
     step(&mut m, &mut s);
-
-    // 构造子站不支持的命令类型（单命令 C_SC_NA_1，类型 45）。
-    let command = Asdu {
-        type_id: 45,
-        sq: false,
-        cause: 6,
-        negative: false,
-        test: false,
-        originator: 0,
-        address: config().address,
-        objects: vec![InformationObject::SingleCommand {
-            ioa: 1,
-            on: true,
-            select: false,
-            qualifier: 0,
-        }],
-    };
-    let frame = Frame::Variable {
-        control: ControlField {
-            dir: false,
-            prm: true,
-            fcb: true,
-            fcv: true,
-            acd: false,
-            dfc: false,
-            function: 2,
-        }
-        .encode(),
-        address: LINK_ADDRESS,
-        asdu: encode_asdu(&command).expect("编码应成功"),
-    };
-    let reply = s.handle_frame(&frame).expect("子站应应答");
-    assert!(matches!(reply, Frame::Fixed { .. }));
+    // 由主站实际发出命令，下一轮轮询使用翻转后的 FCB。
+    assert!(m.control(1, true));
+    step(&mut m, &mut s);
     assert_eq!(s.stats().errors, 1, "子站错误计数应加 1");
 
     // 主站轮询拿到否定确认。
@@ -283,7 +254,7 @@ fn select_command_does_not_change_value() {
             fcv: true,
             acd: false,
             dfc: false,
-            function: 2,
+            function: 3,
         }
         .encode(),
         address: LINK_ADDRESS,
@@ -367,7 +338,7 @@ fn reset_process_confirms_and_emits_event() {
             fcv: true,
             acd: false,
             dfc: false,
-            function: 2,
+            function: 3,
         }
         .encode(),
         address: LINK_ADDRESS,
@@ -466,7 +437,7 @@ fn common_address_mismatch_is_rejected() {
             fcv: true,
             acd: false,
             dfc: false,
-            function: 2,
+            function: 3,
         }
         .encode(),
         address: LINK_ADDRESS,
@@ -484,4 +455,25 @@ fn common_address_mismatch_is_rejected() {
             expected: 1,
             actual: 99,
         }));
+}
+
+#[test]
+fn control_ack_announces_spontaneous_data_and_replays_exactly() {
+    let mut m = master();
+    let mut s = slave(vec![(1, PointKind::SinglePoint)]);
+    step(&mut m, &mut s);
+    assert!(m.control(1, true));
+    let request = m.next_frame().unwrap();
+    let reply = s.handle_frame(&request).unwrap();
+    assert_eq!(
+        reply,
+        Frame::Fixed { control: 0x20, address: LINK_ADDRESS }
+    );
+    assert_eq!(s.handle_frame(&request), Some(reply.clone()));
+    assert_eq!(s.stats().asdu_rx, 1);
+    m.handle_frame(&reply);
+    assert_eq!(
+        m.next_frame(),
+        Some(Frame::Fixed { control: 0x5a, address: LINK_ADDRESS })
+    );
 }

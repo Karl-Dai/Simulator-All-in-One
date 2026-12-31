@@ -1541,12 +1541,11 @@ name = "iec101-core"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "iec60870-link",
  "log",
  "serde",
  "serde_json",
- "serialport",
  "tokio",
- "tokio-serial",
 ]
 
 [[package]]
@@ -1585,6 +1584,16 @@ dependencies = [
  "tauri-plugin-log",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "iec60870-link"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serialport",
+ "tokio",
+ "tokio-serial",
 ]
 
 [[package]]

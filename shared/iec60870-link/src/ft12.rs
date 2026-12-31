@@ -4,16 +4,20 @@
 //!
 //! - 单字符帧：`0xE5`，表示肯定认可。
 //! - 固定帧：`0x10 | control | address | checksum | 0x16`。
-//! - 可变帧：`0x68 | L | L | L | L | control | address | asdu | checksum | 0x16`。
+//! - 可变帧：`0x68 | L | L | 0x68 | control | address | asdu | checksum | 0x16`。
 //!
-//! 可变帧的 `L` 等于控制域长度、地址域长度与 ASDU 长度之和，取值 1..=255。第 2
-//! 到第 5 字节冗余发送同一个 `L`，接收端以第 2 字节为准。校验和为控制域首字节
+//! 可变帧的 `L` 等于控制域长度、地址域长度与 ASDU 长度之和，取值 1..=255。两份
+//! 长度必须相等，随后重复起始字符 0x68。校验和为控制域首字节
 //! 到 ASDU 末字节的算术和，取低 8 位。
 
 /// 固定帧启动字符。
 const START_FIXED: u8 = 0x10;
 /// 可变帧启动字符。
 const START_VARIABLE: u8 = 0x68;
+/// 可变帧前缀 68 L L 68。
+const HEADER_LEN: usize = 4;
+/// 前缀、校验和及结束字符。
+const OVERHEAD: usize = HEADER_LEN + 2;
 /// 帧结束字符。
 const END: u8 = 0x16;
 /// 单字符肯定认可。
@@ -161,13 +165,12 @@ pub fn encode_frame(frame: &Frame, config: &LinkConfig) -> Result<Vec<u8>, Encod
                 return Err(EncodeError::FrameTooLong);
             }
             let length = length as u8;
-            let mut out = Vec::with_capacity(7 + length as usize);
-            out.push(START_VARIABLE);
-            out.extend_from_slice(&[length; 4]);
+            let mut out = Vec::with_capacity(OVERHEAD + length as usize);
+            out.extend_from_slice(&[START_VARIABLE, length, length, START_VARIABLE]);
             out.push(*control);
             push_address(&mut out, *address, addr_len);
             out.extend_from_slice(asdu);
-            let sum = checksum(&out[5..]);
+            let sum = checksum(&out[HEADER_LEN..]);
             out.push(sum);
             out.push(END);
             Ok(out)
@@ -202,40 +205,37 @@ fn parse_fixed(buf: &[u8], addr_len: usize) -> Result<(Frame, usize), ParseError
     Ok((Frame::Fixed { control, address }, total))
 }
 
-/// 解析可变帧。`L` 为控制域、地址域与 ASDU 长度之和，总长度为 `7 + L`。
+/// 解析可变帧，先校验 68 L L 68，再按 L 定位校验和。
 fn parse_variable(buf: &[u8], addr_len: usize) -> Result<(Frame, usize), ParseError> {
-    if buf.len() < 5 {
+    if buf.len() < HEADER_LEN {
         return Err(ParseError::Incomplete);
     }
     let length = buf[1] as usize;
-    // 第 2 到第 5 字节必须是同一个 L。以第 2 字节为准，其余不一致直接报错。
-    if buf[2] != buf[1] || buf[3] != buf[1] || buf[4] != buf[1] {
+    if buf[2] != buf[1] || length < 1 + addr_len {
         return Err(ParseError::BadLength);
     }
-    // 控制域占 1 字节，地址域占 addr_len 字节，ASDU 长度不能为负。
-    if length < 1 + addr_len {
-        return Err(ParseError::BadLength);
+    if buf[3] != START_VARIABLE {
+        return Err(ParseError::BadStartByte);
     }
-    let total = 7 + length;
+    let total = OVERHEAD + length;
     if buf.len() < total {
         return Err(ParseError::Incomplete);
     }
-    let control = buf[5];
-    let address = read_address(&buf[6..6 + addr_len]);
-    let asdu = buf[6 + addr_len..5 + length].to_vec();
-    let actual = buf[5 + length];
-    let expected = checksum(&buf[5..5 + length]);
-    if buf[6 + length] != END {
+    if buf[total - 1] != END {
         return Err(ParseError::BadEndByte);
     }
+    let body = &buf[HEADER_LEN..HEADER_LEN + length];
+    let actual = buf[total - 2];
+    let expected = checksum(body);
     if actual != expected {
         return Err(ParseError::BadChecksum { expected, actual });
     }
-    Ok((Frame::Variable {
-        control,
-        address,
-        asdu,
-    }, total))
+    let frame = Frame::Variable {
+        control: body[0],
+        address: read_address(&body[1..1 + addr_len]),
+        asdu: body[1 + addr_len..].to_vec(),
+    };
+    Ok((frame, total))
 }
 
 /// 读取地址域，低字节在前。`bytes` 长度为 1 或 2。
@@ -266,9 +266,9 @@ pub struct ControlField {
     pub fcb: bool,
     /// 帧计数有效位，bit4，仅 `prm` 为 1 时有意义。
     pub fcv: bool,
-    /// 访问位，bit4，仅 `prm` 为 0 时有意义。
+    /// 访问位，bit5，仅 `prm` 为 0 时有意义。
     pub acd: bool,
-    /// 数据流控制位，bit5，仅 `prm` 为 0 时有意义。
+    /// 数据流控制位，bit4，仅 `prm` 为 0 时有意义。
     pub dfc: bool,
     /// 功能码，bit0-3。
     pub function: u8,
@@ -282,8 +282,8 @@ impl ControlField {
             prm: control & 0x40 != 0,
             fcb: control & 0x20 != 0,
             fcv: control & 0x10 != 0,
-            acd: control & 0x10 != 0,
-            dfc: control & 0x20 != 0,
+            acd: control & 0x20 != 0,
+            dfc: control & 0x10 != 0,
             function: control & FUNCTION_MASK,
         }
     }
@@ -306,10 +306,10 @@ impl ControlField {
             }
         } else {
             if self.acd {
-                out |= 0x10;
+                out |= 0x20;
             }
             if self.dfc {
-                out |= 0x20;
+                out |= 0x10;
             }
         }
         out
