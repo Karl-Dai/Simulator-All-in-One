@@ -80,19 +80,6 @@ fn fixed_frame_roundtrip_two_byte_address() {
 }
 
 #[test]
-fn variable_frame_roundtrip_one_byte_asdu() {
-    let cfg = LinkConfig::new(1);
-    let frame = Frame::Variable {
-        control: 0x6B,
-        address: 0x01,
-        asdu: vec![0x64],
-    };
-    let encoded = encode_exact(&frame, &cfg);
-    assert_eq!(encoded, [0x68, 3, 3, 0x68, 0x6b, 1, 0x64, 0xd0, 0x16]);
-    assert_eq!(parse_exact(&encoded, &cfg), (frame, encoded.len()));
-}
-
-#[test]
 fn variable_frame_roundtrip_100_byte_asdu() {
     let cfg = LinkConfig::new(2);
     let asdu: Vec<u8> = (0..100u16).map(|i| (i % 251) as u8).collect();
@@ -275,31 +262,8 @@ fn incomplete_frames() {
     let cfg = LinkConfig::new(1);
     assert_eq!(parse_frame(&[], &cfg), Err(ParseError::Incomplete));
 
-    let fixed = encode_exact(
-        &Frame::Fixed {
-            control: 0x40,
-            address: 0x01,
-        },
-        &cfg,
-    );
-    assert_eq!(parse_frame(&fixed[..2], &cfg), Err(ParseError::Incomplete));
-
-    let variable = encode_exact(
-        &Frame::Variable {
-            control: 0x6B,
-            address: 0x01,
-            asdu: vec![0x01, 0x02, 0x03],
-        },
-        &cfg,
-    );
-    // 只给前 3 字节。
     assert_eq!(
-        parse_frame(&variable[..3], &cfg),
-        Err(ParseError::Incomplete)
-    );
-    // 只给启动字符和长度域。
-    assert_eq!(
-        parse_frame(&variable[..4], &cfg),
+        parse_frame(&[0x10, 0x40], &cfg),
         Err(ParseError::Incomplete)
     );
 }

@@ -7,61 +7,28 @@ use iec60870_link::link::{LinkParams, LinkState, MasterEvent, MasterLink, SlaveL
 
 const ADDRESS: u16 = 0x01;
 
-fn params() -> LinkParams {
-    LinkParams {
-        address: ADDRESS,
-        address_len: 1,
-        max_retries: 3,
-    }
-}
+const PARAMS: LinkParams = LinkParams {
+    address: ADDRESS,
+    address_len: 1,
+    max_retries: 3,
+};
 
 fn master() -> MasterLink {
-    MasterLink::new(params())
+    MasterLink::new(PARAMS)
 }
 
 fn slave() -> SlaveLink {
-    SlaveLink::new(params())
+    SlaveLink::new(PARAMS)
 }
 
 /// 主站发复位帧,把子站应答交给主站,完成一次链路复位。
 fn sync(m: &mut MasterLink, s: &mut SlaveLink) {
     let reset = m.reset_link();
-    match s.handle(&reset) {
-        Some(reply) => assert_eq!(m.handle(&reply), MasterEvent::LinkOk),
-        None => assert_eq!("子站应应答复位链路", "返回 None"),
-    }
+    assert_eq!(exchange(m, s, &reset), Some(MasterEvent::LinkOk));
 }
 
-/// 子站处理一帧并返回应答,没有应答时让测试失败。
-fn reply_of(s: &mut SlaveLink, frame: &Frame) -> Frame {
-    match s.handle(frame) {
-        Some(reply) => reply,
-        None => {
-            assert_eq!("子站应返回应答帧", "返回 None");
-            Frame::Ack
-        }
-    }
-}
-
-/// 主站发帧、子站应答、主站处理,返回主站事件。
 fn exchange(m: &mut MasterLink, s: &mut SlaveLink, frame: &Frame) -> Option<MasterEvent> {
     s.handle(frame).map(|reply| m.handle(&reply))
-}
-
-/// 翻转帧里的 FCB 位(bit5),构造下一帧用户数据。
-fn flip_fcb(frame: &Frame) -> Frame {
-    match frame {
-        Frame::Variable {
-            control,
-            address,
-            asdu,
-        } => Frame::Variable {
-            control: control ^ 0x20,
-            address: *address,
-            asdu: asdu.clone(),
-        },
-        _ => frame.clone(),
-    }
 }
 
 /// 断言事件是用户数据,返回 ASDU、ACD、DFC。
@@ -72,16 +39,6 @@ fn data_of(ev: Option<MasterEvent>) -> Option<(Vec<u8>, bool, bool)> {
     }
 }
 
-/// 读取帧控制域的 FCB 位。
-fn fcb_of(frame: &Frame) -> bool {
-    let control = match frame {
-        Frame::Variable { control, .. } => *control,
-        Frame::Fixed { control, .. } => *control,
-        Frame::Ack => unreachable!("FCB 只在固定帧和可变帧里"),
-    };
-    ControlField::parse(control).fcb
-}
-
 #[test]
 fn reset_link_flow() {
     let mut m = master();
@@ -89,10 +46,7 @@ fn reset_link_flow() {
     assert_eq!(m.state(), LinkState::Reset);
     assert_eq!(s.state(), LinkState::Reset);
 
-    let reset = m.reset_link();
-    let reply = reply_of(&mut s, &reset);
-
-    assert_eq!(m.handle(&reply), MasterEvent::LinkOk);
+    sync(&mut m, &mut s);
     assert_eq!(m.state(), LinkState::Available);
     assert_eq!(s.state(), LinkState::Available);
 }
@@ -159,13 +113,7 @@ fn acd_set_until_last_primary() {
     for (asdu_byte, want_acd) in expected {
         let frame = m.poll();
         let data = data_of(exchange(&mut m, &mut s, &frame));
-        match data {
-            Some((asdu, acd, _)) => {
-                assert_eq!(asdu, vec![asdu_byte]);
-                assert_eq!(acd, want_acd);
-            }
-            None => assert_eq!("期望用户数据", "没有数据"),
-        }
+        assert_eq!(data, Some((vec![asdu_byte], want_acd, false)));
     }
 }
 
@@ -180,7 +128,7 @@ fn duplicate_frame_is_replayed_not_reprocessed() {
     assert!(matches!(frame, Frame::Variable { .. }));
 
     // 第一次发送被接受。
-    let first = reply_of(&mut s, &frame);
+    let first = s.handle(&frame).unwrap();
     assert_eq!(
         m.handle(&first),
         MasterEvent::Ack {
@@ -191,76 +139,37 @@ fn duplicate_frame_is_replayed_not_reprocessed() {
     assert_eq!(s.command_count(), 1);
 
     // 同一 FCB 再发一次,判为重复帧,重发同一应答,不再入队。
-    let duplicate = reply_of(&mut s, &frame);
+    let duplicate = s.handle(&frame).unwrap();
     assert_eq!(first, duplicate);
     assert_eq!(s.command_count(), 1);
 
     // 翻转 FCB 后发送,应被接受。
-    let next = flip_fcb(&frame);
-    let third = reply_of(&mut s, &next);
-    assert_eq!(s.command_count(), 2);
-    assert_eq!(third, first);
-}
-
-#[test]
-fn fcb_starts_at_one_after_reset() {
-    let mut m = master();
-    let mut s = slave();
-    sync(&mut m, &mut s);
-
-    m.send_user_data(vec![0x01]);
-    let first = m.poll();
-    assert!(fcb_of(&first));
-
-    // 确认第一帧后再发第二帧,FCB 翻转为 0。
-    let reply = reply_of(&mut s, &first);
-    assert!(matches!(m.handle(&reply), MasterEvent::Ack { .. }));
-    m.send_user_data(vec![0x02]);
-    let second = m.poll();
-    assert!(!fcb_of(&second));
-}
-
-#[test]
-fn slave_accepts_first_frame_after_reset() {
-    let mut m = master();
-    let mut s = slave();
-    sync(&mut m, &mut s);
-
     m.send_user_data(vec![0x10]);
-    let frame = m.poll();
-    assert!(fcb_of(&frame));
-
-    // 复位后的第一帧必须被接受,不能判成重复帧。
-    let reply = reply_of(&mut s, &frame);
-    assert_eq!(s.command_count(), 1);
-    assert_eq!(
-        m.handle(&reply),
-        MasterEvent::Ack {
-            acd: false,
-            dfc: false
-        }
-    );
+    assert_eq!(s.handle(&m.poll()), Some(first));
+    assert_eq!(s.command_count(), 2);
 }
 
 #[test]
-fn fcb_restarts_at_one_after_second_reset() {
+fn fcb_alternates_and_restarts_at_one_after_reset() {
     let mut m = master();
     let mut s = slave();
     sync(&mut m, &mut s);
 
-    // 先走两帧,FCB 依次是 1、0。
-    let mut expect = [true, false].into_iter();
-    for asdu in [0x01, 0x02] {
+    for (asdu, fcb) in [(1, true), (2, false)] {
         m.send_user_data(vec![asdu]);
         let frame = m.poll();
-        assert_eq!(fcb_of(&frame), expect.next().unwrap());
-        let reply = reply_of(&mut s, &frame);
-        assert!(matches!(m.handle(&reply), MasterEvent::Ack { .. }));
+        let (header, _) = frame.header().unwrap();
+        assert_eq!(header.fcb, fcb);
+        assert!(matches!(
+            exchange(&mut m, &mut s, &frame),
+            Some(MasterEvent::Ack { .. })
+        ));
+        assert_eq!(s.take_command(), Some(vec![asdu]));
     }
 
     // 再次复位后,第一帧的 FCB 重新从 1 开始。
     let reset = m.reset_link();
-    let reply = reply_of(&mut s, &reset);
+    let reply = s.handle(&reset).unwrap();
     assert_eq!(
         m.handle(&reply),
         MasterEvent::Ack {
@@ -270,8 +179,8 @@ fn fcb_restarts_at_one_after_second_reset() {
     );
 
     m.send_user_data(vec![0x03]);
-    let frame = m.poll();
-    assert!(fcb_of(&frame));
+    let (header, _) = m.poll().header().unwrap();
+    assert!(header.fcb);
 }
 
 #[test]
@@ -280,32 +189,20 @@ fn link_busy_state_then_status_poll() {
     let mut s = slave();
     sync(&mut m, &mut s);
 
+    // FC=11 的链路状态应答设置 DFC，主站改发 FC=9 查询。
     let busy = Frame::Fixed {
-        control: ControlField {
-            dir: false,
-            prm: false,
-            fcb: false,
-            fcv: false,
-            acd: false,
-            dfc: true,
-            function: 11,
-        }
-        .encode(),
+        control: 0x1b,
         address: ADDRESS,
     };
     assert_eq!(m.handle(&busy), MasterEvent::LinkBusy);
     assert_eq!(m.state(), LinkState::Busy);
-
-    // 链路忙时 poll 仍能产生请求帧,这里发请求链路状态。
-    let frame = m.poll();
-    match &frame {
-        Frame::Fixed { control, .. } => {
-            let cf = ControlField::parse(*control);
-            assert!(cf.prm);
-            assert_eq!(cf.function, 9);
+    assert_eq!(
+        m.poll(),
+        Frame::Fixed {
+            control: 0x49,
+            address: ADDRESS
         }
-        other => assert_eq!(format!("{:?}", other), "Fixed"),
-    }
+    );
 }
 
 #[test]
@@ -319,11 +216,8 @@ fn timeout_retransmits_then_resets() {
     assert!(matches!(frame, Frame::Variable { .. }));
 
     // 连续超时 max_retries 次,每次都重发同一帧,内容不变。
-    for _ in 0..params().max_retries {
-        match m.on_timeout() {
-            Some(resent) => assert_eq!(resent, frame),
-            None => assert_eq!("超时应重发", "返回 None"),
-        }
+    for _ in 0..PARAMS.max_retries {
+        assert_eq!(m.on_timeout().as_ref(), Some(&frame));
     }
 
     // 超过 max_retries 后不再重发,链路回到 Reset。
@@ -339,7 +233,7 @@ fn unknown_function_returns_nak() {
         control: 0x45,
         address: ADDRESS,
     };
-    let reply = reply_of(&mut s, &unknown);
+    let reply = s.handle(&unknown).unwrap();
     match reply {
         Frame::Fixed { control, .. } => {
             let cf = ControlField::parse(control);

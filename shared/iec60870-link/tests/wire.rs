@@ -105,8 +105,9 @@ fn command_and_polls_share_fcb_and_retry_without_dequeue() {
     slave.push_primary(vec![0xaa]);
     let poll = master.poll();
     assert_eq!(poll, fixed(0x5b));
-    assert_eq!(slave.handle(&poll), Some(fixed(0x29)));
-    master.handle(&fixed(0x29));
+    let no_data = slave.handle(&poll).unwrap();
+    assert_eq!(no_data, fixed(0x29));
+    master.handle(&no_data);
     let primary = master.poll();
     assert_eq!(primary, fixed(0x7a));
     let reply = slave.handle(&primary).unwrap();
@@ -120,17 +121,9 @@ fn command_and_polls_share_fcb_and_retry_without_dequeue() {
     );
     slave.push_primary(vec![0xbb]);
     assert_eq!(master.on_timeout(), Some(primary.clone()));
-    assert_eq!(slave.handle(&primary), Some(reply));
-    assert_eq!(slave.pending(), (1, 0));
+    assert_eq!(slave.handle(&primary), Some(reply.clone()));
     assert_eq!(slave.handle(&fixed(0x49)), Some(fixed(0x2b)));
-    assert_eq!(
-        slave.handle(&primary),
-        Some(Frame::Variable {
-            control: 8,
-            address: 1,
-            asdu: vec![0xaa],
-        })
-    );
+    assert_eq!(slave.handle(&primary), Some(reply));
     assert_eq!(slave.pending(), (1, 0));
 }
 

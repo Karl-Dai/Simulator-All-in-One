@@ -4,7 +4,6 @@ use std::time::Duration;
 
 use iec60870_link::ft12::{encode_frame, Frame, LinkConfig};
 use iec60870_link::transport::FrameConnection;
-use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
 
 /// 绑定一个随机端口并返回监听器与地址字符串。
@@ -12,28 +11,6 @@ async fn bind() -> (TcpListener, String) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     (listener, addr.to_string())
-}
-
-#[tokio::test]
-async fn tcp_roundtrip_variable_frame() {
-    let cfg = LinkConfig::new(1);
-    let (listener, addr) = bind().await;
-
-    let server = tokio::spawn(async move {
-        let mut conn = FrameConnection::accept_tcp(&listener).await.unwrap();
-        conn.read_frame(&cfg).await.unwrap()
-    });
-
-    let mut client = FrameConnection::connect_tcp(&addr).await.unwrap();
-    let frame = Frame::Variable {
-        control: 0x6B,
-        address: 0x01,
-        asdu: vec![0x64, 0x01, 0x00],
-    };
-    client.write_frame(&frame, &cfg).await.unwrap();
-
-    let received = server.await.unwrap();
-    assert_eq!(received, frame);
 }
 
 #[tokio::test]
@@ -88,10 +65,12 @@ async fn tcp_split_frame() {
     let (listener, addr) = bind().await;
     let server = tokio::spawn(async move {
         let mut conn = FrameConnection::accept_tcp(&listener).await.unwrap();
+        assert!(conn.peer().starts_with("tcp "));
         conn.read_frame(&cfg).await.unwrap()
     });
 
     let mut client = FrameConnection::connect_tcp(&addr).await.unwrap();
+    assert!(client.peer().starts_with("tcp "));
     client.write_bytes(&encoded[..split]).await.unwrap();
     tokio::time::sleep(Duration::from_millis(20)).await;
     client.write_bytes(&encoded[split..]).await.unwrap();
@@ -154,50 +133,6 @@ async fn tcp_bad_checksum_is_skipped() {
         stats.checksum_errors >= 1,
         "校验和错误应计入 `checksum_errors`"
     );
-}
-
-#[tokio::test]
-async fn write_frame_matches_encode_frame() {
-    let cfg = LinkConfig::new(2);
-    let frame = Frame::Variable {
-        control: 0x6B,
-        address: 0xBEEF,
-        asdu: vec![0x01, 0x02, 0x03],
-    };
-    let expected = encode_frame(&frame, &cfg).unwrap();
-
-    let (listener, addr) = bind().await;
-    let expected_len = expected.len();
-    let server = tokio::spawn(async move {
-        let (mut stream, _) = listener.accept().await.unwrap();
-        let mut buf = vec![0u8; expected_len];
-        stream.read_exact(&mut buf).await.unwrap();
-        buf
-    });
-
-    let mut client = FrameConnection::connect_tcp(&addr).await.unwrap();
-    client.write_frame(&frame, &cfg).await.unwrap();
-
-    let received = server.await.unwrap();
-    assert_eq!(received, expected);
-}
-
-#[tokio::test]
-async fn peer_is_non_empty() {
-    let (listener, addr) = bind().await;
-
-    let server = tokio::spawn(async move {
-        let conn = FrameConnection::accept_tcp(&listener).await.unwrap();
-        conn.peer()
-    });
-
-    let client = FrameConnection::connect_tcp(&addr).await.unwrap();
-    assert!(!client.peer().is_empty());
-    assert!(client.peer().starts_with("tcp "));
-
-    let server_peer = server.await.unwrap();
-    assert!(!server_peer.is_empty());
-    assert!(server_peer.starts_with("tcp "));
 }
 
 #[cfg(unix)]

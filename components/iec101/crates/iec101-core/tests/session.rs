@@ -10,6 +10,7 @@ use iec101_core::session::{
 };
 
 const LINK_ADDRESS: u16 = 1;
+const FIRST_CONFIRMED_COMMAND: u8 = 0x73; // PRM、FCB、FCV 置位，功能码 3。
 
 fn config() -> StationConfig {
     StationConfig {
@@ -247,16 +248,7 @@ fn select_command_does_not_change_value() {
         }],
     };
     let frame = Frame::Variable {
-        control: ControlField {
-            dir: false,
-            prm: true,
-            fcb: true,
-            fcv: true,
-            acd: false,
-            dfc: false,
-            function: 3,
-        }
-        .encode(),
+        control: FIRST_CONFIRMED_COMMAND,
         address: LINK_ADDRESS,
         asdu: encode_asdu(&select).expect("编码应成功"),
     };
@@ -331,16 +323,7 @@ fn reset_process_confirms_and_emits_event() {
         objects: vec![InformationObject::ResetProcess { ioa: 0, qrp: 1 }],
     };
     let frame = Frame::Variable {
-        control: ControlField {
-            dir: false,
-            prm: true,
-            fcb: true,
-            fcv: true,
-            acd: false,
-            dfc: false,
-            function: 3,
-        }
-        .encode(),
+        control: FIRST_CONFIRMED_COMMAND,
         address: LINK_ADDRESS,
         asdu: encode_asdu(&reset).expect("编码应成功"),
     };
@@ -430,16 +413,7 @@ fn common_address_mismatch_is_rejected() {
         objects: vec![InformationObject::InterrogationCommand { ioa: 0, qoi: 20 }],
     };
     let frame = Frame::Variable {
-        control: ControlField {
-            dir: false,
-            prm: true,
-            fcb: true,
-            fcv: true,
-            acd: false,
-            dfc: false,
-            function: 3,
-        }
-        .encode(),
+        control: FIRST_CONFIRMED_COMMAND,
         address: LINK_ADDRESS,
         asdu: encode_asdu(&wrong).expect("编码应成功"),
     };

@@ -11,6 +11,7 @@ use iec102_core::session::{
 };
 
 const LINK_ADDRESS: u16 = 1;
+const FIRST_CONFIRMED_COMMAND: u8 = 0x73; // PRM、FCB、FCV 置位，功能码 3。
 
 fn config() -> StationConfig102 {
     StationConfig102 {
@@ -46,16 +47,7 @@ fn counter_interrogation_frame(qcc: Qcc) -> Frame {
         objects: vec![InformationObject102::CounterInterrogation { ioa: 0, qcc }],
     };
     Frame::Variable {
-        control: ControlField {
-            dir: false,
-            prm: true,
-            fcb: true,
-            fcv: true,
-            acd: false,
-            dfc: false,
-            function: 3,
-        }
-        .encode(),
+        control: FIRST_CONFIRMED_COMMAND,
         address: LINK_ADDRESS,
         asdu: encode_asdu102(&asdu).expect("编码应成功"),
     }
@@ -166,16 +158,7 @@ fn common_address_mismatch_is_rejected() {
         }],
     };
     let frame = Frame::Variable {
-        control: ControlField {
-            dir: false,
-            prm: true,
-            fcb: true,
-            fcv: true,
-            acd: false,
-            dfc: false,
-            function: 3,
-        }
-        .encode(),
+        control: FIRST_CONFIRMED_COMMAND,
         address: LINK_ADDRESS,
         asdu: encode_asdu102(&wrong).expect("编码应成功"),
     };
