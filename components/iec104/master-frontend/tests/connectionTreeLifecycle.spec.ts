@@ -164,7 +164,8 @@ describe('ConnectionTree point presence', () => {
       await populated.trigger('click')
       expect(populated.classes()).toContain('selected')
       expect(populated.classes()).toContain('has-points')
-      expect(wrapper.emitted('category-select')?.[0]).toEqual(['counts', 'float_measured', addresses.length > 1 ? 1 : null])
+      // 第 4 项回归：分类事件必须带上连接当前状态，父组件才能同步状态栏。
+      expect(wrapper.emitted('category-select')?.[0]).toEqual(['counts', 'float_measured', addresses.length > 1 ? 1 : null, 'Disconnected'])
       if (addresses.length > 1) expect(rows[14].find('.node-count').text()).toBe('28')
 
       counts.value = new Map([['counts', new Map([[1, new Map([['single_point', 3]])]])]])

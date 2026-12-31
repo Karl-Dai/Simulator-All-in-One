@@ -96,6 +96,12 @@ main { flex: 1; min-width: 0; display: flex; }
 .about-copyright { color: var(--muted); font-size: 12px; margin-top: 24px; line-height: 1.7; }
 .about-copyright a { color: var(--brand); }
 .launcher-toast { position: fixed; bottom: 64px; left: 50%; transform: translateX(-50%); z-index: 10; }
+.launcher-alert { display: flex; align-items: center; gap: 10px; margin: 8px 16px 0; padding: 8px 10px 8px 14px; border-radius: var(--radius-glass, 14px); color: var(--text); font-size: 13px; line-height: 1.45; border: 1px solid var(--warning, #946000); }
+.launcher-alert > svg { flex: none; color: var(--warning, #946000); }
+.launcher-alert > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.launcher-alert__close { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-pill, 999px); background: transparent; color: var(--muted); }
+.launcher-alert__close:hover { background: var(--hover); color: var(--text); }
+.launcher-alert__close:focus-visible { outline: none; box-shadow: var(--ring-glass, 0 0 0 2px var(--focus)); }
 .error-backdrop { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 24px; }
 .error-dialog { width: min(440px, 100%); max-height: calc(100dvh - 48px); min-height: 0; overflow-y: auto; padding: 24px; border-radius: var(--radius-xl, 20px); }
 .error-dialog .error-notice { display: flex; flex-direction: column; max-height: calc(100dvh - 220px); margin-top: 12px; }

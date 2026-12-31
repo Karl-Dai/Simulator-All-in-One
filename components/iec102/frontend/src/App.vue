@@ -13,6 +13,10 @@ import type {
 import type { UnlistenFn } from '@tauri-apps/api/event'
 
 const LOG_LIMIT = 500
+// Rust 端 CounterInit.reading 与 set_reading 的 reading 均为 u32。
+const READING_MIN = 0
+const READING_MAX = 4294967295
+const READING_ERROR_HINT = `读数必须是 ${READING_MIN} 到 ${READING_MAX} 的整数`
 
 const LINK_STATE_LABELS: Record<string, string> = {
   reset: '复位',
@@ -32,6 +36,20 @@ let nextRowId = 0
 function makeRow(ioa: number, reading: number): CounterRow {
   nextRowId += 1
   return { id: nextRowId, ioa, reading }
+}
+
+/** 套件存储只写有效数据 id/ioa/reading，不写草稿与提示。 */
+function persistedRow(row: CounterRow): { id: number; ioa: number; reading: number } {
+  return { id: row.id, ioa: row.ioa, reading: row.reading }
+}
+
+/** 恢复已保存的行：只有在 u32 范围内的读数才保留。 */
+function normalizeRow(row: CounterRow): CounterRow {
+  return makeRow(Number(row.ioa), Number(row.reading))
+}
+
+function isValidReading(value: unknown): value is number {
+  return isInteger(value) && value >= READING_MIN && value <= READING_MAX
 }
 
 function defaultCounters(): CounterRow[] {
@@ -80,7 +98,10 @@ if (suiteMode) {
   if (savedCounters) {
     try {
       const parsed = JSON.parse(savedCounters) as CounterRow[]
-      if (Array.isArray(parsed)) counters.value = parsed
+      if (Array.isArray(parsed)) {
+        const restored = parsed.map(normalizeRow).filter((row) => isValidReading(row.reading))
+        counters.value = restored
+      }
     } catch {
       // 忽略损坏的保存内容
     }
@@ -88,12 +109,15 @@ if (suiteMode) {
   watchPersistedForm([transport, link])
   watch(
     counters,
-    () => localStorage.setItem('iec102.slave:points:v1', JSON.stringify(counters.value)),
+    () => localStorage.setItem('iec102.slave:points:v1', JSON.stringify(counters.value.map(persistedRow))),
     { deep: true, flush: 'sync' },
   )
 }
 const logs = ref<LogEntry[]>([])
 const drafts = reactive<Partial<Record<number, string>>>({})
+const draftErrors = reactive<Partial<Record<number, string>>>({})
+// 初值字段还没提交（或提交了非法值）的输入草稿，按行 id 保存；不写入 counters。
+const initDrafts = reactive<Record<number, string>>({})
 const importInput = ref<HTMLInputElement | null>(null)
 const onlyErrors = ref(false)
 const starting = ref(false)
@@ -114,6 +138,42 @@ function directionLabel(direction: string): string {
   if (direction === 'rx') return 'RX'
   if (direction === 'error') return 'ERROR'
   return 'INFO'
+}
+
+// Rust 端 TransportConfig 在判断 mode 前就按 u16/u32/u8 解析所有字段。
+// 前端保留用户输入草稿，只在生成请求时给当前不生效的模式字段补合法默认值。
+const TCP_DEFAULTS = { host: '127.0.0.1', port: 2402 } as const
+const SERIAL_DEFAULTS = {
+  baudRate: 9600,
+  dataBits: 8,
+  parity: 'none',
+  stopBits: 1,
+} as const
+
+function toTransportConfig(form: TransportConfig): TransportConfig {
+  if (form.mode === 'serial') {
+    return {
+      mode: 'serial',
+      host: TCP_DEFAULTS.host,
+      port: TCP_DEFAULTS.port,
+      serialPort: form.serialPort,
+      baudRate: form.baudRate,
+      dataBits: form.dataBits,
+      parity: form.parity,
+      stopBits: form.stopBits,
+    }
+  }
+  return {
+    mode: 'tcp',
+    host: form.host.trim(),
+    port: form.port,
+    // serialPort 是 String，Rust 接受空串，保留原值即可。
+    serialPort: form.serialPort,
+    baudRate: SERIAL_DEFAULTS.baudRate,
+    dataBits: SERIAL_DEFAULTS.dataBits,
+    parity: SERIAL_DEFAULTS.parity,
+    stopBits: SERIAL_DEFAULTS.stopBits,
+  }
 }
 
 function isInteger(value: unknown): value is number {
@@ -156,15 +216,6 @@ function applySnapshot(next: Snapshot, withLogs: boolean): void {
   if (withLogs) {
     appendLogs(next.logs.slice(-LOG_LIMIT))
   }
-}
-
-/** 解析读数输入，非整数时返回 null。 */
-function parseReading(raw: string): number | null {
-  const text = raw.trim()
-  if (text === '') return null
-  const num = Number(text)
-  if (!Number.isFinite(num) || !Number.isInteger(num)) return null
-  return num
 }
 
 function validate(): string {
@@ -214,19 +265,29 @@ function validate(): string {
     }
     if (seen.has(row.ioa)) return `计量点表存在重复的 IOA=${row.ioa}`
     seen.add(row.ioa)
-    if (!isInteger(row.reading)) return `IOA=${row.ioa} 读数必须是整数`
+    // 只读校验当前草稿：有草稿就按草稿判断，没有草稿才按有效值判断。
+    if (initDrafts[row.id] !== undefined) {
+      if (parseReading(initDrafts[row.id]!) === null) return `IOA=${row.ioa} ${READING_ERROR_HINT}`
+    } else if (!isInteger(row.reading) || row.reading < READING_MIN || row.reading > READING_MAX) {
+      return `IOA=${row.ioa} ${READING_ERROR_HINT}`
+    }
   }
   return ''
 }
 
+/** 生成启动请求时，有合法草稿就用草稿值，保证提交的是当前界面上的有效读数。 */
 function buildConfig(): StartConfig {
   return {
-    transport: { ...transport },
+    transport: toTransportConfig(transport),
     link: { ...link },
-    counters: counters.value.map((row) => ({
-      ioa: Number(row.ioa),
-      reading: Number(row.reading),
-    })),
+    counters: counters.value.map((row) => {
+      const draft = initDrafts[row.id]
+      const parsed = draft !== undefined ? parseReading(draft) : null
+      return {
+        ioa: Number(row.ioa),
+        reading: parsed !== null ? parsed : Number(row.reading),
+      }
+    }),
   }
 }
 
@@ -240,7 +301,8 @@ function addCounter(): void {
 }
 
 function removeCounter(index: number): void {
-  counters.value.splice(index, 1)
+  const [removed] = counters.value.splice(index, 1)
+  if (removed) delete initDrafts[removed.id]
 }
 
 function exportCsv(): void {
@@ -268,10 +330,14 @@ function importCsv(event: Event): void {
         formError.value = `CSV 读数不能为空: ${trimmed}`
         return
       }
-      const ioa = Number(ioaText)
-      const reading = Number(readingText)
-      if (!isInteger(ioa) || !isInteger(reading) || reading < 0) {
+      const ioa = Number(String(ioaText).trim())
+      const reading = Number(String(readingText).trim())
+      if (!isInteger(ioa)) {
         formError.value = `CSV 行无效: ${trimmed}`
+        return
+      }
+      if (!isInteger(reading) || reading < READING_MIN || reading > READING_MAX) {
+        formError.value = `CSV 行读数必须是 ${READING_MIN} 到 ${READING_MAX} 的整数: ${trimmed}`
         return
       }
       rows.push(makeRow(ioa, reading))
@@ -281,36 +347,93 @@ function importCsv(event: Event): void {
       return
     }
     counters.value = rows
+    clearInitDrafts()
     formError.value = ''
   })
   input.value = ''
 }
 
+/** 只接受 0 到 4294967295 的整数读数。 */
+function parseReading(raw: string): number | null {
+  const text = raw.trim()
+  if (text === '') return null
+  const num = Number(text)
+  if (!Number.isFinite(num) || !Number.isInteger(num)) return null
+  if (num < READING_MIN || num > READING_MAX) return null
+  return num
+}
+
+function clearInitDrafts(): void {
+  for (const key of Object.keys(initDrafts)) delete initDrafts[Number(key)]
+}
+
+/**
+ * 初值草稿按行 id 分开存放，不进入 counters，也不进入套件存储。
+ * counters 里始终是上一次合法编辑或载入的有效值。
+ */
+function initValueText(row: CounterRow): string {
+  const draft = initDrafts[row.id]
+  return draft !== undefined ? draft : String(row.reading)
+}
+
+/** 初值行当前的提示：按当前草稿只读计算，不修改有效数据。修正为合法值后草稿被删，提示自然清除。 */
+function initFieldError(row: CounterRow): string {
+  const draft = initDrafts[row.id]
+  if (draft === undefined || parseReading(draft) !== null) return ''
+  return `IOA=${row.ioa} ${READING_ERROR_HINT}`
+}
+
+function onInitReadingInput(row: CounterRow, event: Event): void {
+  initDrafts[row.id] = (event.target as HTMLInputElement).value
+}
+
+/** 提交初值：非法草稿只保留在 initDrafts，row.reading 不变；合法草稿写回 row.reading 并清掉草稿。 */
 function onInitReadingChange(row: CounterRow, event: Event): void {
   const raw = (event.target as HTMLInputElement).value
   const parsed = parseReading(raw)
   if (parsed === null) {
-    formError.value = `IOA=${row.ioa} 读数必须是整数`
+    initDrafts[row.id] = raw
     return
   }
+  delete initDrafts[row.id]
   row.reading = parsed
   formError.value = ''
 }
 
+/** 写入成功后立即更新本地快照里的读数，不必等下一次快照事件。 */
+function applyReading(ioa: number, reading: number): void {
+  snapshot.value = {
+    ...snapshot.value,
+    counters: snapshot.value.counters.map((item) =>
+      item.ioa === ioa ? { ...item, reading } : item,
+    ),
+  }
+}
+
 function onDraft(counter: CounterView, event: Event): void {
-  drafts[counter.ioa] = (event.target as HTMLInputElement).value
+  const raw = (event.target as HTMLInputElement).value
+  drafts[counter.ioa] = raw
+  if (draftErrors[counter.ioa] !== undefined) {
+    // 用户开始修正后先清掉旧提示，提交时再校验。
+    delete draftErrors[counter.ioa]
+  }
 }
 
 async function onCommit(counter: CounterView): Promise<void> {
   const raw = drafts[counter.ioa] ?? ''
-  delete drafts[counter.ioa]
   const parsed = parseReading(raw)
   if (parsed === null) {
-    opError.value = `IOA=${counter.ioa} 的读数无效`
+    // 保留草稿，输入框继续显示无效文本，旁边提示范围，用户可以直接修正。
+    const message = `IOA=${counter.ioa} 的${READING_ERROR_HINT}`
+    draftErrors[counter.ioa] = message
     return
   }
+  delete drafts[counter.ioa]
+  delete draftErrors[counter.ioa]
+  opError.value = ''
   try {
     await api.setReading(counter.ioa, parsed)
+    applyReading(counter.ioa, parsed)
   } catch (err) {
     const message = `设置 IOA=${counter.ioa} 失败：${String(err)}`
     opError.value = message
@@ -600,12 +723,19 @@ onBeforeUnmount(() => {
                 </td>
                 <td>
                   <input
-                    v-model.number="row.reading"
+                    :value="initValueText(row)"
                     type="number"
+                    min="0"
+                    :max="READING_MAX"
                     :step="1"
                     :disabled="running"
+                    :aria-invalid="initFieldError(row) ? 'true' : undefined"
+                    @input="onInitReadingInput(row, $event)"
                     @change="onInitReadingChange(row, $event)"
                   />
+                  <span v-if="initFieldError(row)" class="field-error" role="alert">
+                    {{ initFieldError(row) }}
+                  </span>
                 </td>
                 <td class="col-op">
                   <button class="btn small" :disabled="running" @click="removeCounter(index)">
@@ -662,11 +792,17 @@ onBeforeUnmount(() => {
                       <input
                         type="number"
                         class="value-input"
+                        min="0"
+                        :max="READING_MAX"
                         :step="1"
                         :value="draftFor(counter)"
+                        :aria-invalid="draftErrors[counter.ioa] ? 'true' : undefined"
                         @input="onDraft(counter, $event)"
                         @change="onCommit(counter)"
                       />
+                      <span v-if="draftErrors[counter.ioa]" class="field-error" role="alert">
+                        {{ draftErrors[counter.ioa] }}
+                      </span>
                     </template>
                     <template v-else>{{ counter.reading }}</template>
                   </td>

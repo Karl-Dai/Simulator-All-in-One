@@ -206,20 +206,28 @@ onUnmounted(() => {
   }
 })
 
-function handleConnectionSelect(id: string, state: string) {
+// 连接与分类都通过这里更新选择：连接 ID 和状态一起写入，返回 ID 是否变化。
+// 只有连接真正变化时才清空旧的分类/CA/选中点；点击当前已选连接保留原分类筛选。
+function applyConnectionSelection(id: string, state: string): boolean {
   const changed = selectedConnectionId.value !== id
   selectedConnectionId.value = id
   selectedConnectionState.value = state
-  // Only clear category when switching to a different connection
   if (changed) {
     selectedCA.value = null
     selectedCategory.value = null
     selectedPoints.value = []
   }
+  return changed
 }
 
-function handleCategorySelect(connectionId: string, category: string, ca: number | null) {
-  selectedConnectionId.value = connectionId
+function handleConnectionSelect(id: string, state: string) {
+  applyConnectionSelection(id, state)
+}
+
+function handleCategorySelect(connectionId: string, category: string, ca: number | null, state?: string) {
+  // 分类点击也登记当前连接：连接树携带该连接当前的状态。否则从已连接的 A
+  // 点到断开的 B 分类时，ID 已是 B，状态仍是 Connected。
+  applyConnectionSelection(connectionId, state ?? 'Disconnected')
   selectedCA.value = ca
   selectedCategory.value = category
 }

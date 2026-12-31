@@ -12,7 +12,7 @@ function setup(role: Settings['role']) {
   const state: Snapshot = { running: false, connected: false, busy: false, tx: 0, rx: 0, errors: 0, logs: [], peer: '' }
   const api = {
     Settings: async () => settings,
-    Snapshot: async () => ({ ...state }),
+    Snapshot: vi.fn(async () => ({ ...state })),
     Ports: vi.fn(async () => ['COM7']),
     Start: vi.fn(async () => { state.connected = state.running = true }),
     Stop: vi.fn(async () => { state.connected = state.running = false }),
@@ -153,4 +153,198 @@ test('raw limits follow parameter signedness', async () => {
   expect(valid()).toBe(true)
   await wrapper.get('[name=paramType]').setValue('12')
   expect(valid()).toBe(false)
+})
+
+test('master snapshot failure marks status unknown and the next successful poll recovers it', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  const { api, state, wrapper } = setup('master')
+  state.connected = state.running = true
+  await flushPromises()
+  expect(wrapper.get('.topbar').text()).toContain('已连接')
+  api.Snapshot.mockRejectedValueOnce(new Error('snapshot timeout'))
+  await vi.advanceTimersByTimeAsync(300)
+  expect(wrapper.get('[role=alert]').text()).toContain('snapshot timeout')
+  expect(wrapper.get('.topbar').text()).toContain('状态未知')
+  await vi.advanceTimersByTimeAsync(300)
+  expect(wrapper.get('.topbar').text()).toContain('已连接')
+  expect(wrapper.find('[role=alert]').exists()).toBe(false)
+})
+
+test('poll success keeps the error of a failed user action visible', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  const { api, state, wrapper } = setup('master')
+  state.connected = state.running = true
+  await flushPromises()
+  api.Query.mockRejectedValueOnce(new Error('query failed'))
+  await wrapper.get('.editor').trigger('submit')
+  await flushPromises()
+  expect(wrapper.get('[role=alert]').text()).toContain('query failed')
+  await vi.advanceTimersByTimeAsync(600)
+  expect(wrapper.get('[role=alert]').text()).toContain('query failed')
+  expect(wrapper.get('.topbar').text()).toContain('已连接')
+})
+
+test('a child refresh after a failed poll clears the poll error but keeps the action error', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  const { api, state, wrapper } = setup('master')
+  state.connected = state.running = true
+  await flushPromises()
+  api.Snapshot.mockRejectedValueOnce(new Error('snapshot timeout'))
+  await vi.advanceTimersByTimeAsync(300)
+  expect(wrapper.get('[role=alert]').text()).toContain('snapshot timeout')
+  api.Query.mockRejectedValueOnce(new Error('query failed'))
+  await wrapper.get('.editor').trigger('submit')
+  await flushPromises()
+  expect(wrapper.get('[role=alert]').text()).toContain('query failed')
+  // The next query succeeds; its refresh event must clear the old poll error.
+  await wrapper.get('.editor').trigger('submit')
+  await flushPromises()
+  expect(wrapper.find('[role=alert]').exists()).toBe(false)
+  expect(wrapper.get('.topbar').text()).toContain('已连接')
+})
+
+test('a bare child refresh clears an old poll failure and keeps an action failure', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  const { api, state, wrapper } = setup('master')
+  state.connected = state.running = true
+  await flushPromises()
+  api.Snapshot.mockRejectedValueOnce(new Error('snapshot timeout'))
+  await vi.advanceTimersByTimeAsync(300)
+  expect(wrapper.get('[role=alert]').text()).toContain('snapshot timeout')
+  // Simulate the child emitting refresh with no argument while an action error is visible.
+  api.Query.mockRejectedValueOnce(new Error('query failed'))
+  await wrapper.get('.editor').trigger('submit')
+  await flushPromises()
+  expect(wrapper.get('[role=alert]').text()).toContain('query failed')
+  const child = wrapper.findComponent({ name: 'MasterQuery' })
+  await child.vm.$emit('refresh')
+  await flushPromises()
+  expect(wrapper.get('[role=alert]').text()).toContain('query failed')
+  // A later poll failure must not erase the visible action error while the poll stays failed.
+  api.Snapshot.mockRejectedValueOnce(new Error('second timeout'))
+  await vi.advanceTimersByTimeAsync(300)
+  expect(wrapper.get('[role=alert]').text()).toContain('query failed')
+  // Once the action is dismissed, the remaining poll failure is visible.
+  await wrapper.get('[role=alert] button').trigger('click')
+  expect(wrapper.find('[role=alert]').exists()).toBe(false)
+})
+
+test('a retried action clears its own error after a poll failure is still pending', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  const { api, state, wrapper } = setup('master')
+  state.connected = state.running = true
+  await flushPromises()
+  api.Query.mockRejectedValueOnce(new Error('query failed'))
+  await wrapper.get('.editor').trigger('submit')
+  await flushPromises()
+  expect(wrapper.get('[role=alert]').text()).toContain('query failed')
+  api.Snapshot.mockRejectedValueOnce(new Error('snapshot timeout'))
+  await vi.advanceTimersByTimeAsync(300)
+  expect(wrapper.get('[role=alert]').text()).toContain('query failed')
+  // A later successful action refreshes the view, which also clears the poll error.
+  await wrapper.get('.editor').trigger('submit')
+  await flushPromises()
+  expect(wrapper.find('[role=alert]').exists()).toBe(false)
+  expect(wrapper.get('.topbar').text()).toContain('已连接')
+})
+
+test('an older poll failure cannot overwrite the result of a newer refresh', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  const { api, state, wrapper } = setup('master')
+  state.connected = state.running = true
+  await flushPromises()
+  let fail!: (reason: Error) => void
+  let pass!: () => void
+  api.Snapshot.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject }))
+  await vi.advanceTimersByTimeAsync(300)
+  api.Snapshot.mockImplementationOnce(() => new Promise<Snapshot>(resolve => { pass = () => resolve({ ...state }) }))
+  await wrapper.get('.editor').trigger('submit')
+  // The action refresh succeeds first. The older poll failure arrives afterwards and must be ignored.
+  pass()
+  await flushPromises()
+  fail(new Error('old poll timeout'))
+  await flushPromises()
+  expect(wrapper.find('[role=alert]').exists()).toBe(false)
+  expect(wrapper.get('.topbar').text()).not.toContain('状态未知')
+})
+
+test('the latest request decides the snapshot even when an older response arrives late', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  const { api, state, wrapper } = setup('master')
+  state.connected = state.running = true
+  await flushPromises()
+  let resolvePoll!: () => void
+  api.Snapshot.mockImplementationOnce(() => new Promise<Snapshot>(resolve => { resolvePoll = () => resolve({ ...state }) }))
+  await vi.advanceTimersByTimeAsync(300)
+  // User disconnects; the snapshot taken after Stop is newer than the pending poll.
+  state.connected = state.running = false
+  await wrapper.get('.connection').trigger('submit')
+  await flushPromises()
+  expect(wrapper.get('.topbar').text()).toContain('未连接')
+  resolvePoll()
+  await flushPromises()
+  expect(wrapper.get('.topbar').text()).toContain('未连接')
+})
+
+test('a stale poll response does not overwrite the snapshot from a newer action', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  const { api, state, wrapper } = setup('master')
+  state.connected = state.running = true
+  await flushPromises()
+  let resolvePoll!: () => void
+  api.Snapshot.mockImplementationOnce(() => new Promise<Snapshot>(resolve => { resolvePoll = () => resolve({ ...state }) }))
+  await vi.advanceTimersByTimeAsync(300)
+  state.connected = state.running = false
+  await wrapper.get('.connection').trigger('submit')
+  await flushPromises()
+  expect(wrapper.get('.topbar').text()).toContain('未连接')
+  resolvePoll()
+  await flushPromises()
+  expect(wrapper.get('.topbar').text()).toContain('未连接')
+})
+
+test('a slave refresh event recovers after a failed poll while an old poll failure is pending', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  const { api, state, wrapper } = setup('slave')
+  state.running = state.connected = true
+  await flushPromises()
+  api.Snapshot.mockRejectedValueOnce(new Error('poll timeout'))
+  await vi.advanceTimersByTimeAsync(300)
+  expect(wrapper.get('.topbar').text()).toContain('状态未知')
+  const child = wrapper.findComponent({ name: 'SlavePoints' })
+  await child.vm.$emit('refresh')
+  await flushPromises()
+  expect(wrapper.get('.topbar').text()).toContain('已连接')
+  expect(wrapper.find('[role=alert]').exists()).toBe(false)
+})
+
+test('slave snapshot failure reports status unknown until the next poll recovers', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  const { api, state, wrapper } = setup('slave')
+  state.running = true
+  await flushPromises()
+  expect(wrapper.get('.topbar').text()).toContain('监听中')
+  api.Snapshot.mockRejectedValueOnce(new Error('snapshot timeout'))
+  await vi.advanceTimersByTimeAsync(300)
+  expect(wrapper.get('[role=alert]').text()).toContain('snapshot timeout')
+  expect(wrapper.get('.topbar').text()).toContain('状态未知')
+  await vi.advanceTimersByTimeAsync(300)
+  expect(wrapper.get('.topbar').text()).toContain('监听中')
+  expect(wrapper.find('[role=alert]').exists()).toBe(false)
+  // A connected slave returns to live data on the next poll rather than staying offline.
+  state.connected = true
+  await vi.advanceTimersByTimeAsync(300)
+  expect(wrapper.get('.topbar').text()).toContain('已连接')
+})
+
+test('an action whose follow-up snapshot fails still shows that failure', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  const { api, state, wrapper } = setup('master')
+  state.connected = state.running = true
+  await flushPromises()
+  api.Snapshot.mockRejectedValueOnce(new Error('snapshot after stop failed'))
+  await wrapper.get('.connection').trigger('submit')
+  await flushPromises()
+  expect(wrapper.get('[role=alert]').text()).toContain('snapshot after stop failed')
+  expect(wrapper.get('.topbar').text()).toContain('状态未知')
 })

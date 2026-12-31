@@ -52,6 +52,7 @@ const messages: Record<Locale, Record<string, string>> = {
     "empty.browse": "浏览全部模拟器",
     "toast.launched": "已向 {protocol} {role} 提交启动请求",
     "toast.close": "关闭提示",
+    "toast.recentNotRecorded": "最近使用记录未写入，该列表保持不变。",
     "error.title": "暂时无法完成操作",
     "error.help": "如果套件文件缺失或损坏，请重新下载完整套件后再打开程序。",
     "error.dismiss": "知道了",
@@ -114,6 +115,7 @@ const messages: Record<Locale, Record<string, string>> = {
     "empty.browse": "Browse all simulators",
     "toast.launched": "Launch request sent to {protocol} {role}",
     "toast.close": "Dismiss notice",
+    "toast.recentNotRecorded": "Recent history was not recorded and the list is unchanged.",
     "error.title": "Action unavailable",
     "error.help":
       "If bundled files are missing or corrupted, download the complete suite again and reopen it.",

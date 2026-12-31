@@ -72,3 +72,67 @@ it('reloads the baseline after a sequence reset or project change', async () => 
   expect(context.lastSimSeq.value).toBe(0)
   expect(context.currentValues.value.size).toBe(0)
 })
+
+it('polls after the first load fails and a manual retry succeeds, with one timer', async () => {
+  wrapper.unmount()
+  vi.useFakeTimers()
+  const calls: string[] = []
+  let failFirst = true
+  read.mockReset()
+  read.mockResolvedValue(data(1, 'after-retry'))
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    calls.push(command)
+    if (command === 'refresh_status') {
+      if (failFirst) { failFirst = false; throw new Error('backend not ready') }
+      return { state: 'Running', node_count: 1, folder_count: 0, endpoint_url: '' }
+    }
+    if (command === 'get_simulation_values_since') return read((args as { seq: number }).seq)
+    if (command === 'refresh_address_space') return { folders: [], nodes: [] }
+    if (command === 'get_config') return {}
+    throw new Error('unexpected ' + command)
+  })
+  vi.mocked(listen).mockResolvedValue(() => {})
+  const probe = defineComponent({ setup() { context = useServerContext(); return () => null } })
+  const ui = mount(App, { global: { stubs: {
+    Toolbar: true, AddressTree: true, PropertyEditor: true, NodeTable: probe, StatusBar: true, AppDialog: true,
+  } } })
+  await flushPromises()
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(calls.filter(c => c === 'get_simulation_values_since')).toHaveLength(0)
+  failFirst = false
+  await context.refreshAll()
+  await context.refreshAll()
+  expect(calls.filter(c => c === 'get_simulation_values_since')).toHaveLength(0)
+  await vi.advanceTimersByTimeAsync(2500)
+  expect(calls.filter(c => c === 'get_simulation_values_since')).toHaveLength(5)
+  expect(context.currentValues.value.get('n1')).toBe('after-retry')
+  ui.unmount()
+  const afterUnmount = calls.length
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(calls.length).toBe(afterUnmount)
+})
+
+it('does not install polling for a load that finishes after unmount', async () => {
+  wrapper.unmount()
+  vi.useFakeTimers()
+  let finishStatus!: (status: unknown) => void
+  const calls: string[] = []
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    calls.push(command)
+    if (command === 'refresh_status') return new Promise(resolve => { finishStatus = resolve })
+    if (command === 'get_simulation_values_since') return data(1, 'v')
+    if (command === 'refresh_address_space') return { folders: [], nodes: [] }
+    return {}
+  })
+  vi.mocked(listen).mockResolvedValue(() => {})
+  const probe = defineComponent({ setup() { context = useServerContext(); return () => null } })
+  const ui = mount(App, { global: { stubs: {
+    Toolbar: true, AddressTree: true, PropertyEditor: true, NodeTable: probe, StatusBar: true, AppDialog: true,
+  } } })
+  await flushPromises()
+  ui.unmount()
+  finishStatus({ state: 'Running' })
+  await flushPromises()
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(calls.filter(c => c === 'get_simulation_values_since')).toHaveLength(0)
+})

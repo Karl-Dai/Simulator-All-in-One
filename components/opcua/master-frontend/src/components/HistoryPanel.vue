@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import SuiteIcon from 'simlab-ui/Icon.vue'
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { invoke } from 'simlab-ui/configInvoke'
 import { useI18n } from '@shared/i18n'
 import { showAlert } from '@shared/composables/useDialog'
@@ -51,15 +51,26 @@ function isRangeValid(): boolean {
   return !Number.isNaN(start) && !Number.isNaN(end) && start < end
 }
 
+let requestSeq = 0
+
 async function load() {
+  const seq = ++requestSeq
   const target = historyTarget.value
-  if (!target) return
+  if (!target) {
+    loading.value = false
+    points.value = []
+    error.value = ''
+    return
+  }
   if (!isRangeValid()) {
+    loading.value = false
+    points.value = []
     error.value = t('history.invalidRange')
     return
   }
   loading.value = true
   error.value = ''
+  let message = ''
   try {
     const request: ReadHistoryRequest = {
       node_id: target.node_id,
@@ -70,16 +81,20 @@ async function load() {
       agg_type: mode.value === 'processed' ? aggType.value : null,
       processing_interval_ms: mode.value === 'processed' ? processingIntervalMs.value : null,
     }
-    points.value = await invoke<HistoryPointDto[]>('read_history', {
+    const result = await invoke<HistoryPointDto[]>('read_history', {
       connectionId: target.connection_id,
       request,
     })
+    if (seq !== requestSeq) return
+    points.value = result
   } catch (err) {
-    error.value = String(err)
-    await showAlert(String(err))
+    if (seq !== requestSeq) return
+    message = err instanceof Error ? err.message : String(err)
+    error.value = message
   } finally {
-    loading.value = false
+    if (seq === requestSeq) loading.value = false
   }
+  if (message) await showAlert(message)
 }
 
 function applyQuickRange(secs: number) {
@@ -92,13 +107,16 @@ function applyQuickRange(secs: number) {
 function onModeChange() {
   points.value = []
   error.value = ''
+  loading.value = false
   void load()
 }
 
-watch(historyTarget, () => {
+onMounted(() => { void load() })
+
+watch(historyTarget, (target, previous) => {
   points.value = []
   error.value = ''
-  resetRange()
+  if (target?.node_id !== previous?.node_id || target?.connection_id !== previous?.connection_id) resetRange()
   void load()
 })
 

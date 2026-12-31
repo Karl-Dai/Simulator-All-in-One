@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { ref } from 'vue'
-const { getData, refreshGroup } = vi.hoisted(() => ({ getData: vi.fn(), refreshGroup: vi.fn() }))
+const { getData, refreshGroup, handlers } = vi.hoisted(() => ({ getData: vi.fn(), refreshGroup: vi.fn(), handlers: {} as Record<string, (event: unknown) => void> }))
 import DataTable from '../../master-frontend/src/components/DataTable.vue'
 import { useI18n } from '../src/i18n'
 
 vi.mock('../../master-frontend/wailsjs/go/main/App', () => ({ GetPollData: getData, RefreshScanGroup: refreshGroup }))
-vi.mock('../../master-frontend/wailsjs/runtime/runtime', () => ({ EventsOn: vi.fn(() => () => {}) }))
+vi.mock('../../master-frontend/wailsjs/runtime/runtime', () => ({ EventsOn: vi.fn((name: string, handler: (event: unknown) => void) => { handlers[name] = handler; return () => {} }) }))
 vi.mock('@tanstack/vue-virtual', async () => {
   const { computed } = await import('vue')
   return { useVirtualizer: (options: { value: { count: number } }) => computed(() => ({
@@ -87,4 +87,65 @@ it('selects the original register pair when filtering a mixed-type named point t
   expect(Number(row.get('.col-display').text())).toBe(-300.25)
   await row.trigger('click')
   expect(wrapper.emitted('register-select')?.at(-1)).toEqual([regs.slice(1, 3)])
+})
+
+const pollEvent = (value: number, connection = 'conn', group = 'group-2') => ({
+  ConnectionID: connection, ScanGroupID: group, Result: result(value),
+})
+
+it('keeps the written readback when an older timed cache request returns later', async () => {
+  const state = table()
+  await flushPromises()
+  let finishCache!: (value: ReturnType<typeof result>) => void
+  getData.mockImplementationOnce(() => new Promise(resolve => { finishCache = resolve }))
+  await vi.advanceTimersByTimeAsync(2000)
+  await wrapper.get('.virtual-row').trigger('click')
+  refreshGroup.mockResolvedValueOnce(result(1))
+  state.dataRefreshKey.value++
+  await flushPromises()
+  expect(wrapper.get('.bool-value').text()).toBe('ON')
+  finishCache(result(0))
+  await flushPromises()
+  expect(wrapper.get('.bool-value').text()).toBe('ON')
+  expect(wrapper.emitted('register-select')?.at(-1)).toEqual([result(1).Values])
+})
+
+it('keeps a poll event and its error state when a forced readback from earlier returns later', async () => {
+  const state = table()
+  await flushPromises()
+  await wrapper.get('.virtual-row').trigger('click')
+  let finishReadback!: (value: ReturnType<typeof result>) => void
+  refreshGroup.mockImplementationOnce(() => new Promise(resolve => { finishReadback = resolve }))
+  state.dataRefreshKey.value++
+  await flushPromises()
+  handlers['master-poll-data'](pollEvent(1))
+  await flushPromises()
+  expect(wrapper.get('.bool-value').text()).toBe('ON')
+  finishReadback({ ...result(0), Error: 'ServerDeviceFailure' })
+  await flushPromises()
+  expect(wrapper.get('.bool-value').text()).toBe('ON')
+  expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  expect(wrapper.emitted('register-select')?.at(-1)).toEqual([result(1).Values])
+})
+
+it('keeps a poll error that arrives after an older cached success', async () => {
+  table()
+  await flushPromises()
+  let finishCache!: (value: ReturnType<typeof result>) => void
+  getData.mockImplementationOnce(() => new Promise(resolve => { finishCache = resolve }))
+  await vi.advanceTimersByTimeAsync(2000)
+  handlers['master-poll-error']({ ConnectionID: 'conn', ScanGroupID: 'group-2', Error: 'GatewayTimeout' })
+  await flushPromises()
+  finishCache(result(0))
+  await flushPromises()
+  expect(wrapper.get('[role="alert"]').text()).toContain('GatewayTimeout')
+})
+
+it('ignores poll events from other connections or scan groups', async () => {
+  table()
+  await flushPromises()
+  handlers['master-poll-data'](pollEvent(1, 'other', 'group-2'))
+  handlers['master-poll-data'](pollEvent(1, 'conn', 'other'))
+  await flushPromises()
+  expect(wrapper.get('.bool-value').text()).toBe('OFF')
 })

@@ -14,7 +14,8 @@ const emit = defineEmits<{
   (e: 'connection-deleted', id: string): void
   // ca === null means "all CAs combined" (matches the connection-level
   // category click); otherwise it's the specific CA the user picked.
-  (e: 'category-select', connectionId: string, category: string, ca: number | null): void
+  // state 是该连接当前的状态，父组件据此同步状态栏，避免沿用上一条连接的状态。
+  (e: 'category-select', connectionId: string, category: string, ca: number | null, state: string): void
 }>()
 
 const treeRefreshKey = inject<Ref<number>>('treeRefreshKey')!
@@ -219,7 +220,7 @@ function selectCategory(conn: TreeConnection, cat: { key: string }, ca: number |
     ? `${conn.info.id}:${cat.key}`
     : `${conn.info.id}:ca:${ca}:${cat.key}`
   selectedNodeId.value = id
-  emit('category-select', conn.info.id, cat.key, ca)
+  emit('category-select', conn.info.id, cat.key, ca, conn.info.state)
 }
 
 function toggleExpand(conn: TreeConnection) {

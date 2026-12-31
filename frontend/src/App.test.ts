@@ -262,4 +262,125 @@ describe("complete suite launcher", () => {
     expect(app.text()).toContain("All Simulators");
     expect(document.documentElement.lang).toBe("en");
   });
+  it("shows a save warning after a successful launch without recording recent use", async () => {
+    vi.mocked(api.Launch).mockResolvedValueOnce({
+      id: "modbus.master",
+      pid: 123,
+      warning: "应用已启动，但最近使用记录保存失败: disk full",
+    });
+    const app = render();
+    await flushPromises();
+    await app.get('[aria-label="打开 Modbus 主站"]').trigger("click");
+    await flushPromises();
+    const toast = app.get(".launcher-toast");
+    expect(toast.classes()).toContain("sl-toast--warning");
+    expect(toast.text()).toContain("应用已启动，但最近使用记录保存失败");
+    expect(toast.text()).toContain("未写入");
+    expect(toast.text()).not.toContain("本次运行");
+    expect(
+      app.get('[aria-label="打开 Modbus 主站"]').get(".role-status").text(),
+    ).toBe("已就绪");
+  });
+  it("keeps a launch success toast in the success tone", async () => {
+    const app = render();
+    await flushPromises();
+    await app.get('[aria-label="打开 Modbus 主站"]').trigger("click");
+    await flushPromises();
+    const toast = app.get(".launcher-toast");
+    expect(toast.classes()).toContain("sl-toast--success");
+    expect(toast.text()).toContain("提交启动请求");
+  });
+  it("shows preference storage failures as a dismissible banner without repeating toasts", async () => {
+    state.warning = "无法恢复入口偏好，自动保存已停止: database is locked";
+    const app = render();
+    await flushPromises();
+    const banner = app.get("[data-launcher-prefs-warning]");
+    expect(banner.text()).toContain("无法恢复入口偏好");
+    expect(banner.attributes("role")).toBe("alert");
+    expect(app.find(".launcher-toast").exists()).toBe(false);
+    await app.get(".readiness").trigger("click");
+    await flushPromises();
+    expect(app.findAll(".launcher-toast")).toHaveLength(0);
+    expect(app.get("[data-launcher-prefs-warning]").text()).toContain("无法恢复入口偏好");
+    await app
+      .get('[data-launcher-prefs-warning] .launcher-alert__close')
+      .trigger("click");
+    expect(app.find("[data-launcher-prefs-warning]").exists()).toBe(false);
+    await app.get(".readiness").trigger("click");
+    await flushPromises();
+    expect(app.find("[data-launcher-prefs-warning]").exists()).toBe(false);
+    // A change in the backend warning re-enables the banner for the new problem.
+    state.warning = "无法恢复入口偏好，自动保存已停止: read-only file system";
+    await app.get(".readiness").trigger("click");
+    await flushPromises();
+    expect(app.get("[data-launcher-prefs-warning]").text()).toContain("read-only");
+    state.warning = "";
+    await app.get(".readiness").trigger("click");
+    await flushPromises();
+    expect(app.find("[data-launcher-prefs-warning]").exists()).toBe(false);
+  });
+  it("uses the backend preference warning verbatim and does not re-enable a dismissed banner for the same text", async () => {
+    const warning = "无法恢复入口偏好，自动保存已停止: database is locked";
+    state.warning = warning;
+    const app = render();
+    await flushPromises();
+    expect(app.get("[data-launcher-prefs-warning] span").text()).toBe(warning);
+    await app
+      .get("[data-launcher-prefs-warning] .launcher-alert__close")
+      .trigger("click");
+    await app.get(".readiness").trigger("click");
+    await flushPromises();
+    expect(app.find("[data-launcher-prefs-warning]").exists()).toBe(false);
+    // Once the backend warning clears, a later reappearance shows the banner again.
+    state.warning = "";
+    await app.get(".readiness").trigger("click");
+    await flushPromises();
+    state.warning = warning;
+    await app.get(".readiness").trigger("click");
+    await flushPromises();
+    expect(app.get("[data-launcher-prefs-warning] span").text()).toBe(warning);
+  });
+  it("keeps the launch toast visible while a preference banner is shown", async () => {
+    state.warning = "无法恢复入口偏好，自动保存已停止: database is locked";
+    vi.mocked(api.Launch).mockResolvedValueOnce({
+      id: "modbus.master",
+      pid: 123,
+      warning: "应用已启动，但最近使用记录保存失败: database is locked",
+    });
+    const app = render();
+    await flushPromises();
+    await app.get('[aria-label="打开 Modbus 主站"]').trigger("click");
+    await flushPromises();
+    expect(app.get(".launcher-toast").classes()).toContain("sl-toast--warning");
+    expect(app.get(".launcher-toast").text()).toContain("最近使用记录保存失败");
+    expect(app.get("[data-launcher-prefs-warning]").text()).toContain("无法恢复入口偏好");
+    expect(app.get('[aria-label="打开 Modbus 主站"]').get(".role-status").text()).toBe("已就绪");
+    await app.get(".readiness").trigger("click");
+    await flushPromises();
+    expect(app.get(".launcher-toast").text()).toContain("最近使用记录保存失败");
+  });
+  it("shows a success toast for a normal launch while a preference banner is shown", async () => {
+    state.warning = "无法恢复入口偏好，自动保存已停止: database is locked";
+    const app = render();
+    await flushPromises();
+    await app.get('[aria-label="打开 Modbus 主站"]').trigger("click");
+    await flushPromises();
+    expect(app.get(".launcher-toast").classes()).toContain("sl-toast--success");
+    expect(app.get(".launcher-toast").text()).toContain("提交启动请求");
+    expect(app.get("[data-launcher-prefs-warning]").text()).toContain("无法恢复入口偏好");
+  });
+  it("shows unknown version instead of a hard-coded fallback and updates once loaded", async () => {
+    state.version = "";
+    const app = render();
+    await flushPromises();
+    await app.get(".about-link").trigger("click");
+    expect(app.get(".about-meta").text()).toContain("版本未知");
+    expect(app.get(".about-meta").text()).not.toContain("0.1.4");
+    expect(app.get(".about-meta").text()).not.toContain("v ·");
+    state.version = "1.2.3";
+    const replacement = render();
+    await flushPromises();
+    await replacement.get(".about-link").trigger("click");
+    expect(replacement.get(".about-meta").text()).toContain("v1.2.3");
+  });
 });

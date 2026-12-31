@@ -66,6 +66,27 @@ describe('App.handleConnectionSelect 分类筛选稳定 (4.5)', () => {
     expect(vm.workspaceEpoch).toBe(initialEpoch + 2)
   })
 
+  it('从已连接的 A 点断开的 B 分类时状态同步为 B 的状态（第 4 项）', () => {
+    vm.handleConnectionSelect('B', 'Disconnected')
+    vm.handleConnectionSelect('A', 'Connected')
+    vm.handleCategorySelect('B', 'single_point', 1, 'Disconnected')
+    expect(vm.selectedConnectionId).toBe('B')
+    expect(vm.selectedConnectionState).toBe('Disconnected')
+    expect(vm.selectedCategory).toBe('single_point')
+
+    vm.handleCategorySelect('A', 'single_point', 1, 'Connected')
+    expect(vm.selectedConnectionId).toBe('A')
+    expect(vm.selectedConnectionState).toBe('Connected')
+  })
+
+  it('点同一连接的分类保留连接状态', () => {
+    vm.handleConnectionSelect('A', 'Connected')
+    vm.handleCategorySelect('A', 'single_point', 1, 'Connected')
+    expect(vm.selectedConnectionId).toBe('A')
+    expect(vm.selectedConnectionState).toBe('Connected')
+    expect(vm.selectedCategory).toBe('single_point')
+  })
+
   it('删除当前连接后清空所有选择，删除其他连接保留当前视图', () => {
     vm.handleCategorySelect('conn-A', 'single_point', 1)
     vm.handleConnectionSelect('conn-A', 'Connected')

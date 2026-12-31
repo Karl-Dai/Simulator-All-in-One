@@ -24,6 +24,7 @@ import {
   Siren,
   Star,
   Sun,
+  X,
 } from "@lucide/vue";
 import { backend } from "./bridge";
 import { locale, resolveLocale, roleLabel, t } from "./i18n";
@@ -85,6 +86,9 @@ const themeBusy = ref(false);
 const languageBusy = ref(false);
 const error = ref("");
 const notice = ref("");
+const noticeTone = ref<"success" | "warning">("success");
+const prefsWarning = ref("");
+const prefsWarningDismissed = ref(false);
 const errorPanel = ref<HTMLElement | null>(null);
 let previousFocus: HTMLElement | null = null;
 let pendingOpener: HTMLElement | null = null;
@@ -144,8 +148,9 @@ function roleStatus(role: RoleState) {
     ? t("role.recent")
     : t("about.ready");
 }
-function notify(text: string) {
+function notify(text: string, tone: "success" | "warning" = "success") {
   notice.value = text;
+  noticeTone.value = tone;
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => {
     notice.value = "";
@@ -155,6 +160,8 @@ function message(value: unknown) {
   return value instanceof Error ? value.message : String(value);
 }
 
+const suiteVersion = computed(() => snapshot.value?.version?.trim() || "");
+
 async function refresh() {
   loading.value = true;
   try {
@@ -162,7 +169,19 @@ async function refresh() {
     // A readiness refresh can finish after a theme, favorite or launch write.
     if (snapshot.value) next.preferences = snapshot.value.preferences;
     snapshot.value = next;
-    if (snapshot.value.warning) notify(snapshot.value.warning);
+    // Snapshot.warning is a persistent backend state: preferences could not be
+    // restored, so saving is disabled until restart. Show it as a dismissible
+    // banner instead of re-toasting it on every refresh. A new warning text
+    // re-enables a dismissed banner; a transient Launch save failure stays a toast.
+    if (next.warning) {
+      if (next.warning !== prefsWarning.value) {
+        prefsWarningDismissed.value = false;
+      }
+      prefsWarning.value = next.warning;
+    } else {
+      prefsWarning.value = "";
+      prefsWarningDismissed.value = false;
+    }
   } catch (cause) {
     error.value = message(cause);
   } finally {
@@ -180,15 +199,22 @@ async function launch(role: RoleState) {
   busy.value = new Set([...busy.value, role.id]);
   try {
     const result = await backend().Launch(role.id);
-    notify(
-      result.warning ||
+    if (result.warning) {
+      // The app started; only saving the recent list failed. Keep local recent entries untouched.
+      notify(
+        `${result.warning} ${t("toast.recentNotRecorded")}`,
+        "warning",
+      );
+    } else {
+      notify(
         t("toast.launched", {
           protocol: protocolTitle(role.protocol),
           role: roleLabel(role.name),
         }),
-    );
-    if (snapshot.value)
-      snapshot.value.preferences.recent[role.id] = new Date().toISOString();
+      );
+      if (snapshot.value)
+        snapshot.value.preferences.recent[role.id] = new Date().toISOString();
+    }
   } catch (cause) {
     pendingOpener = opener;
     error.value = message(cause);
@@ -334,6 +360,24 @@ onMounted(refresh);
         </button>
       </div>
     </header>
+    <div
+      v-if="prefsWarning && !prefsWarningDismissed"
+      class="launcher-alert sl-glass"
+      role="alert"
+      data-launcher-prefs-warning=""
+    >
+      <Info :size="16" aria-hidden="true" />
+      <span>{{ prefsWarning }}</span>
+      <button
+        type="button"
+        class="launcher-alert__close"
+        :aria-label="t('toast.close')"
+        :title="t('toast.close')"
+        @click="prefsWarningDismissed = true"
+      >
+        <X :size="15" aria-hidden="true" />
+      </button>
+    </div>
 
     <main>
       <div class="workspace" v-if="page !== 'about'">
@@ -455,7 +499,7 @@ onMounted(refresh);
         <h1>{{ t("about.title") }}</h1>
         <p class="about-description"><span lang="en">{{ PRODUCT_SUMMARY_EN }}</span><span lang="zh-CN">{{ PRODUCT_SUMMARY_ZH }}</span></p>
         <p class="about-meta">
-          {{ t("about.suite") }} · v{{ snapshot?.version ?? "0.1.4" }} ·
+          {{ t("about.suite") }} · {{ suiteVersion ? `v${suiteVersion}` : t("about.unknownVersion") }} ·
           {{ platformName }} / {{ snapshot?.architecture ?? "—" }} ·
           {{
             t("about.protocols", {
@@ -518,7 +562,7 @@ onMounted(refresh);
       class="launcher-toast"
       :open="Boolean(notice)"
       :message="notice"
-      tone="success"
+      :tone="noticeTone"
       :close-label="t('toast.close')"
       :except="glassSnapshotExclusions"
       webgl

@@ -48,6 +48,7 @@ async function refreshAll() {
   resetSimValues()
   selectedNodeId.value = null
   await Promise.all([refreshStatus(), refreshAddressSpace(), refreshConfig()])
+  startPolling()
 }
 
 function selectNode(id: string | null) {
@@ -94,6 +95,14 @@ provide(serverContextKey, {
 let simTimer: number | null = null
 let simEpoch = 0
 let pollingEpoch: number | undefined
+let unmounted = false
+
+// Installs the single simulation-value poller. Called after the first load and
+// after every retry, so a failed first load no longer leaves polling disabled.
+function startPolling() {
+  if (unmounted || simTimer !== null) return
+  simTimer = window.setInterval(pollSimValues, 500)
+}
 
 function resetSimValues() {
   simEpoch++
@@ -110,7 +119,7 @@ async function pollSimValues(): Promise<void> {
   try {
     const seq = lastSimSeq.value
     const resp = await invoke<SimValuesResponse>('get_simulation_values_since', { seq })
-    if (epoch !== simEpoch) return
+    if (epoch !== simEpoch || unmounted) return
     if (resp.seq < seq) {
       // The engine restarted without a state event. Fetch a fresh baseline.
       resetSimValues()
@@ -130,14 +139,21 @@ async function pollSimValues(): Promise<void> {
 let unlistenServerState: (() => void) | null = null
 
 onMounted(async () => {
-  unlistenServerState = await listen<ServerStatus>('server-state', (event) => {
-    status.value = event.payload
-  })
-  await refreshAll()
-  simTimer = window.setInterval(pollSimValues, 500)
+  try {
+    const off = await listen<ServerStatus>('server-state', (event) => {
+      status.value = event.payload
+    })
+    if (unmounted) { off(); return }
+    unlistenServerState = off
+    await refreshAll()
+  } catch (error) {
+    console.warn('server startup failed', error)
+    // A later manual refresh retries the full load and installs polling.
+  }
 })
 
 onUnmounted(() => {
+  unmounted = true
   simEpoch++
   unlistenServerState?.()
   if (simTimer !== null) {

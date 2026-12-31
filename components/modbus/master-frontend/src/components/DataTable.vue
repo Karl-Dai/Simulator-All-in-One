@@ -40,31 +40,41 @@ let unlisten: (() => void) | null = null
 let unlistenError: (() => void) | null = null
 let pollTimer: number | null = null
 
+// Server results for the selected scan group can arrive from three
+// sources (poll events, cached reads, forced readback) and in any order.
+// `resultSeq` increases for every accepted result; a request only applies
+// when nothing newer has been accepted since it was issued.
+let resultSeq = 0
+
+function isSelected(connectionId: string | null | undefined, groupID: string | null | undefined) {
+  return !!connectionId && !!groupID &&
+    connectionId === selectedConnectionId.value &&
+    groupID === selectedScanGroup.value?.ID
+}
+
+function applyResult(data: { Values: RegisterValueDto[]; Timestamp: string; Error?: string | null }, updateError: boolean) {
+  resultSeq++
+  values.value = data.Values
+  lastUpdated.value = data.Timestamp
+  if (updateError) errorMsg.value = data.Error ?? ''
+  emitSelection()
+}
+
 function setupListeners() {
   if (unlisten) { unlisten(); unlisten = null }
   if (unlistenError) { unlistenError(); unlistenError = null }
 
   unlisten = EventsOn('master-poll-data', (event: PollDataPayload) => {
     const payload = event
-    if (
-      payload.ConnectionID === selectedConnectionId.value &&
-      selectedScanGroup.value &&
-      payload.ScanGroupID === selectedScanGroup.value.ID
-    ) {
-      values.value = payload.Result.Values
-      lastUpdated.value = payload.Result.Timestamp
-      errorMsg.value = ''
-      emitSelection()
+    if (isSelected(payload.ConnectionID, payload.ScanGroupID)) {
+      applyResult(payload.Result, true)
     }
   })
 
   unlistenError = EventsOn('master-poll-error', (event: PollErrorPayload) => {
     const payload = event
-    if (
-      payload.ConnectionID === selectedConnectionId.value &&
-      selectedScanGroup.value &&
-      payload.ScanGroupID === selectedScanGroup.value.ID
-    ) {
+    if (isSelected(payload.ConnectionID, payload.ScanGroupID)) {
+      resultSeq++
       errorMsg.value = payload.Error
     }
   })
@@ -85,11 +95,19 @@ let selectionGeneration = 0
 async function fetchCachedData(refresh = false) {
   const id = selectedConnectionId.value, groupID = selectedScanGroup.value?.ID, generation = selectionGeneration
   if (!id || !groupID) return
+  const startedAt = ++resultSeq
   try {
     const data = await (refresh ? App.RefreshScanGroup(id, groupID) : App.GetPollData(id, groupID))
-    if (generation !== selectionGeneration || id !== selectedConnectionId.value || groupID !== selectedScanGroup.value?.ID) return
-    if (data) { values.value = data.Values; lastUpdated.value = data.Timestamp; if (refresh || data.Error) errorMsg.value = data.Error ?? ''; emitSelection() }
-  } catch (e) { if (generation === selectionGeneration) errorMsg.value = String(e) }
+    if (generation !== selectionGeneration || !isSelected(id, groupID)) return
+    if (!data) return
+    // A newer connection, poll event, or readback already produced the current state.
+    if (startedAt !== resultSeq) return
+    applyResult(data, refresh || !!data.Error)
+  } catch (e) {
+    if (generation === selectionGeneration && isSelected(id, groupID) && startedAt === resultSeq) {
+      errorMsg.value = String(e)
+    }
+  }
 }
 
 watch(dataRefreshKey, () => { void fetchCachedData(true) })
@@ -100,6 +118,7 @@ onUnmounted(() => { selectionGeneration++; unlisten?.(); unlistenError?.(); stop
 watch([selectedConnectionId, selectedScanGroup], async (_value, _old, onCleanup) => {
   const generation = ++selectionGeneration
   onCleanup(() => { selectionGeneration++; stopPollTimer() })
+  resultSeq++
   selectedAddresses.value.clear()
   lastClickedAddress.value = -1
   editingPoints.value = false

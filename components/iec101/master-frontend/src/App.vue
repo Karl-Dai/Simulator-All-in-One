@@ -138,8 +138,44 @@ function applySnapshot(next: Snapshot, withLogs: boolean): void {
   }
 }
 
-function isInteger(value: number | null): value is number {
+function isInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && Number.isInteger(value)
+}
+
+// Rust 端 TransportConfig 在判断 mode 前就按 u16/u32/u8 解析所有字段。
+// 前端保留用户输入草稿，只在生成请求时给当前不生效的模式字段补合法默认值。
+const TCP_DEFAULTS = { host: '127.0.0.1', port: 2401 } as const
+const SERIAL_DEFAULTS = {
+  baudRate: 9600,
+  dataBits: 8,
+  parity: 'none',
+  stopBits: 1,
+} as const
+
+function toTransportConfig(form: TransportConfig): TransportConfig {
+  if (form.mode === 'serial') {
+    return {
+      mode: 'serial',
+      host: TCP_DEFAULTS.host,
+      port: TCP_DEFAULTS.port,
+      serialPort: form.serialPort,
+      baudRate: form.baudRate,
+      dataBits: form.dataBits,
+      parity: form.parity,
+      stopBits: form.stopBits,
+    }
+  }
+  return {
+    mode: 'tcp',
+    host: form.host.trim(),
+    port: form.port,
+    // serialPort 是 String，Rust 接受空串，保留原值即可。
+    serialPort: form.serialPort,
+    baudRate: SERIAL_DEFAULTS.baudRate,
+    dataBits: SERIAL_DEFAULTS.dataBits,
+    parity: SERIAL_DEFAULTS.parity,
+    stopBits: SERIAL_DEFAULTS.stopBits,
+  }
 }
 
 function validate(): string {
@@ -183,7 +219,7 @@ function validate(): string {
 
 function buildConfig(): ConnectConfig {
   return {
-    transport: { ...transport },
+    transport: toTransportConfig(transport),
     link: { ...link },
     points: [],
   }
