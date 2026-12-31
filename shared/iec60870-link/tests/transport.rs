@@ -108,8 +108,10 @@ async fn tcp_garbage_prefix_is_skipped() {
 #[tokio::test]
 async fn tcp_bad_checksum_is_skipped() {
     let cfg = LinkConfig::new(1);
-    // `0x41` 是 `[0x40, 0x01]` 的校验和，加 1 得到 `0x42`，不是任何启动字节。
-    let bad = vec![0x10, 0x40, 0x01, 0x42, 0x16];
+    // 坏帧的校验字节和数据域均可能包含单字符确认，不能把它们交给主站。
+    let bad = [
+        0x10, 0x40, 1, 0xe5, 0x16, 0x68, 3, 3, 0x68, 0x08, 1, 0xe5, 0, 0x16,
+    ];
     let valid = Frame::Variable {
         control: 0x6B,
         address: 0x02,
@@ -129,10 +131,8 @@ async fn tcp_bad_checksum_is_skipped() {
 
     let (received, stats) = server.await.unwrap();
     assert_eq!(received, valid);
-    assert!(
-        stats.checksum_errors >= 1,
-        "校验和错误应计入 `checksum_errors`"
-    );
+    assert_eq!(stats.checksum_errors, 2);
+    assert_eq!(stats.parse_errors, 0);
 }
 
 #[cfg(unix)]

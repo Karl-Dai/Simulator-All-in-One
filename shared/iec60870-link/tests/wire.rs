@@ -141,8 +141,10 @@ async fn tcp_raw_peer_fragmented_request_and_adjacent_ack() {
             .await
             .unwrap();
         let frame = conn.read_frame(&cfg).await.unwrap();
+        assert_eq!(conn.last_read_bytes(), REQUEST);
         assert_eq!(conn.read_frame(&cfg).await.unwrap(), Frame::Ack);
-        conn.write_frame(&frame, &cfg).await.unwrap();
+        assert_eq!(conn.last_read_bytes(), &[0xe5]);
+        assert_eq!(conn.write_frame(&frame, &cfg).await.unwrap(), REQUEST);
         let mut bytes = [0u8; REQUEST.len()];
         peer.read_exact(&mut bytes).await.unwrap();
         assert_eq!(bytes, REQUEST);
@@ -154,6 +156,7 @@ async fn tcp_raw_peer_fragmented_request_and_adjacent_ack() {
 #[test]
 fn rejected_command_preserves_fcb_for_retry() {
     let mut master = MasterLink::new(PARAMS);
+    master.reset_link();
     master.handle(&fixed(0));
     master.send_user_data(vec![1]);
     let sent = master.poll();
@@ -161,4 +164,26 @@ fn rejected_command_preserves_fcb_for_retry() {
     assert_eq!(master.on_timeout(), Some(sent));
     master.handle(&fixed(0));
     assert_eq!(master.poll(), fixed(0x5b));
+}
+
+#[test]
+fn delayed_replies_do_not_complete_another_request() {
+    let mut master = MasterLink::new(PARAMS);
+    let mut slave = SlaveLink::new(PARAMS);
+    let reset = master.poll();
+    master.handle(&slave.handle(&reset).unwrap());
+    let poll = master.poll();
+    let first = slave.handle(&poll).unwrap();
+    let delayed = slave.handle(&master.on_timeout().unwrap()).unwrap();
+    master.handle(&first);
+    master.send_user_data(vec![1]);
+    let command = master.poll();
+    master.handle(&delayed);
+    master.handle(&fixed(0x1b));
+    assert_eq!(master.state(), LinkState::Available);
+    assert_eq!(master.on_timeout(), Some(command));
+    master.handle(&Frame::Ack);
+    let poll = master.poll();
+    master.handle(&fixed(0));
+    assert_eq!(master.on_timeout(), Some(poll));
 }

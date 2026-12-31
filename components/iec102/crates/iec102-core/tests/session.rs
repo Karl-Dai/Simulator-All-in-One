@@ -4,7 +4,7 @@
 
 use iec102_core::asdu::{encode_asdu102, Asdu102, InformationObject102, Qcc, StationAddress};
 use iec102_core::ft12::{ControlField, Frame};
-use iec102_core::link::LinkParams;
+use iec102_core::link::{LinkParams, LinkState};
 use iec102_core::session::{
     CounterPoint, MasterEvent102, MasterStation102, SlaveStation102, StationConfig102,
     StationEvent102,
@@ -174,4 +174,33 @@ fn common_address_mismatch_is_rejected() {
             expected: 1,
             actual: 99,
         }));
+}
+
+#[test]
+fn other_station_reset_does_not_raise_an_event() {
+    let mut station = slave(vec![]);
+    let other = Frame::Fixed {
+        control: 0x40,
+        address: LINK_ADDRESS + 1,
+    };
+    assert_eq!(station.handle_frame(&other), None);
+    assert_eq!(station.link_state(), LinkState::Reset);
+    assert!(station.drain_events().is_empty());
+}
+
+#[test]
+fn delayed_poll_reply_does_not_cancel_or_extend_command_timeout() {
+    let mut m = MasterStation102::new(config());
+    let mut s = slave(vec![]);
+    step(&mut m, &mut s);
+    m.drain_events();
+    let poll = m.next_frame().unwrap();
+    let empty = s.handle_frame(&poll).unwrap();
+    m.handle_frame(&empty);
+    assert!(m.interrogate(Qcc { request: 0, freeze: 2 }));
+    let command = m.next_frame().unwrap();
+    assert_eq!(m.tick(config().response_timeout_ms - 1), None);
+    m.handle_frame(&empty);
+    assert!(m.drain_events().is_empty());
+    assert_eq!(m.tick(1), Some(command));
 }

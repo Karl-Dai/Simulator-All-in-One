@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use iec102_core::asdu::{Qcc, StationAddress};
-use iec102_core::ft12::LinkConfig;
+use iec102_core::ft12::{hex, LinkConfig};
 use iec102_core::link::LinkParams;
 use iec102_core::session::{CounterPoint, MasterStation102, SlaveStation102, StationConfig102};
 use iec102_core::transport::FrameConnection;
@@ -73,10 +73,10 @@ async fn main() -> std::io::Result<()> {
                     break;
                 }
             };
-            println!("[子站] RX {} | {frame}", frame.hex(&cfg));
+            println!("[子站] RX {} | {frame}", hex(connection.last_read_bytes()));
             if let Some(reply) = station.handle_frame(&frame) {
-                println!("[子站] TX {} | {reply}", reply.hex(&cfg));
-                connection.write_frame(&reply, &cfg).await?;
+                let bytes = connection.write_frame(&reply, &cfg).await?;
+                println!("[子站] TX {} | {reply}", hex(&bytes));
             }
             for event in station.drain_events() {
                 println!("[子站] 事件 {event:?}");
@@ -104,14 +104,14 @@ async fn main() -> std::io::Result<()> {
                     None => station.next_frame(),
                 };
                 if let Some(frame) = frame {
-                    println!("[主站] TX {} | {frame}", frame.hex(&cfg));
-                    connection.write_frame(&frame, &cfg).await?;
+                    let bytes = connection.write_frame(&frame, &cfg).await?;
+                    println!("[主站] TX {} | {frame}", hex(&bytes));
                 }
             }
             result = connection.read_frame(&cfg) => {
                 match result {
                     Ok(frame) => {
-                        println!("[主站] RX {} | {frame}", frame.hex(&cfg));
+                        println!("[主站] RX {} | {frame}", hex(connection.last_read_bytes()));
                         station.handle_frame(&frame);
                     }
                     Err(error) => { println!("[主站] 连接结束: {error}"); break; }

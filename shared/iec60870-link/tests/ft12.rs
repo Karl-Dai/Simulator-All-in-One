@@ -191,7 +191,11 @@ fn bad_checksum_fixed_frame_reports_expected_and_actual() {
     encoded[3] = actual;
     assert_eq!(
         parse_frame(&encoded, &cfg),
-        Err(ParseError::BadChecksum { expected, actual })
+        Err(ParseError::BadChecksum {
+            expected,
+            actual,
+            frame_len: encoded.len()
+        })
     );
 }
 
@@ -210,7 +214,11 @@ fn bad_checksum_variable_frame_reports_expected_and_actual() {
     encoded[index] = actual;
     assert_eq!(
         parse_frame(&encoded, &cfg),
-        Err(ParseError::BadChecksum { expected, actual })
+        Err(ParseError::BadChecksum {
+            expected,
+            actual,
+            frame_len: encoded.len()
+        })
     );
 }
 

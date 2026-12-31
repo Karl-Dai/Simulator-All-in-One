@@ -4,7 +4,7 @@
 
 use iec101_core::asdu::{encode_asdu, Asdu, AsduAddress, Cp56Time2a, InformationObject};
 use iec101_core::ft12::{ControlField, Frame};
-use iec101_core::link::LinkParams;
+use iec101_core::link::{LinkParams, LinkState};
 use iec101_core::session::{
     MasterEvent101, MasterStation, PointKind, PointValue, SlaveStation, StationConfig, StationEvent,
 };
@@ -64,6 +64,7 @@ fn reset_link_then_master_gets_link_ok() {
 
     assert!(m.drain_events().contains(&MasterEvent101::LinkOk));
     assert!(s.drain_events().contains(&StationEvent::LinkReset));
+    assert_eq!(s.link_state(), LinkState::Available);
 }
 
 #[test]
@@ -450,4 +451,44 @@ fn control_ack_announces_spontaneous_data_and_replays_exactly() {
         m.next_frame(),
         Some(Frame::Fixed { control: 0x5a, address: LINK_ADDRESS })
     );
+}
+
+#[test]
+fn timed_out_poll_cancels_queued_control_before_retry() {
+    let mut cfg = config();
+    cfg.link.max_retries = 0;
+    let mut m = MasterStation::new(cfg);
+    let mut s = slave(vec![(1, PointKind::SinglePoint)]);
+    step(&mut m, &mut s);
+    m.next_frame().unwrap();
+    assert!(m.control(1, true));
+    assert_eq!(m.tick(cfg.response_timeout_ms), None);
+    assert!(m
+        .drain_events()
+        .iter()
+        .any(|e| matches!(e, MasterEvent101::CommandFailed { .. })));
+    assert!(m.control(1, false));
+    step(&mut m, &mut s);
+    step(&mut m, &mut s);
+    assert!(matches!(m.next_frame(), Some(Frame::Fixed { .. })));
+    assert!(s.drain_events().iter().any(|e| matches!(
+        e,
+        StationEvent::ControlConfirmed {
+            ioa: 1,
+            on: false,
+            ..
+        }
+    )));
+}
+
+#[test]
+fn other_station_reset_does_not_raise_an_event() {
+    let mut station = slave(vec![]);
+    let other = Frame::Fixed {
+        control: 0x40,
+        address: LINK_ADDRESS + 1,
+    };
+    assert_eq!(station.handle_frame(&other), None);
+    assert_eq!(station.link_state(), LinkState::Reset);
+    assert!(station.drain_events().is_empty());
 }

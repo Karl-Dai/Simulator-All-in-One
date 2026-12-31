@@ -3,7 +3,7 @@ use crate::state::{
 };
 use chrono::{Datelike, Timelike};
 use iec101_core::asdu::{describe_asdu, AsduAddress, Cp56Time2a};
-use iec101_core::ft12::{Frame, LinkConfig};
+use iec101_core::ft12::{hex, Frame, LinkConfig};
 use iec101_core::link::{describe_frame, LinkParams};
 use iec101_core::session::{
     MasterEvent101, MasterRequest, MasterStation, PointValue, StationConfig,
@@ -251,7 +251,7 @@ async fn run_loop(
             result = connection.read_frame(&link_config) => {
                 match result {
                     Ok(frame) => {
-                        let entry = frame_log_entry("rx", &frame, &link_config, &station_config);
+                        let entry = frame_log_entry("rx", &frame, connection.last_read_bytes(), &station_config);
                         push_log(&app, &shared, entry);
                         station.handle_frame(&frame);
                     }
@@ -300,15 +300,20 @@ async fn run_loop(
                     None => station.next_frame(),
                 };
                 if let Some(frame) = frame {
-                    let entry = frame_log_entry("tx", &frame, &link_config, &station_config);
-                    push_log(&app, &shared, entry);
-                    if let Err(err) = connection.write_frame(&frame, &link_config).await {
-                        push_log(
+                    match connection.write_frame(&frame, &link_config).await {
+                        Ok(bytes) => push_log(
                             &app,
                             &shared,
-                            LogEntry::new("error", format!("写帧失败: {err}")),
-                        );
-                        break;
+                            frame_log_entry("tx", &frame, &bytes, &station_config),
+                        ),
+                        Err(err) => {
+                            push_log(
+                                &app,
+                                &shared,
+                                LogEntry::new("error", format!("写帧失败: {err}")),
+                            );
+                            break;
+                        }
                     }
                 }
             }
@@ -446,13 +451,13 @@ fn describe_transport(transport: &TransportConfig) -> String {
 fn frame_log_entry(
     direction: &str,
     frame: &Frame,
-    link_config: &LinkConfig,
+    bytes: &[u8],
     station_config: &StationConfig,
 ) -> LogEntry {
     let summary = describe_frame(frame, direction, |asdu| {
         describe_asdu(asdu, station_config.address)
     });
-    LogEntry::with_hex(direction, summary, frame.hex(link_config))
+    LogEntry::with_hex(direction, summary, hex(bytes))
 }
 
 fn point_value_to_json(value: &PointValue) -> serde_json::Value {

@@ -85,21 +85,20 @@ impl Frame {
             } => Some((ControlField::parse(*control), *address)),
         }
     }
+}
 
-    /// 通信日志中无法编码的帧保留摘要，十六进制栏留空。
-    pub fn hex(&self, config: &LinkConfig) -> String {
-        use std::fmt::Write;
-
-        let bytes = encode_frame(self, config).unwrap_or_default();
-        let mut hex = String::with_capacity(bytes.len() * 3);
-        for byte in bytes {
-            if !hex.is_empty() {
-                hex.push(' ');
-            }
-            write!(hex, "{byte:02X}").unwrap();
+/// 按线上字节生成通信日志，只分配一次字符串。
+pub fn hex(bytes: &[u8]) -> String {
+    const DIGITS: &[u8] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(bytes.len() * 3);
+    for &byte in bytes {
+        if !out.is_empty() {
+            out.push(' ');
         }
-        hex
+        out.push(DIGITS[(byte >> 4) as usize] as char);
+        out.push(DIGITS[(byte & 15) as usize] as char);
     }
+    out
 }
 
 impl std::fmt::Display for Frame {
@@ -138,6 +137,8 @@ pub enum ParseError {
         expected: u8,
         /// 帧中的校验和。
         actual: u8,
+        /// 已验证帧边界，接收端可跳过整个坏帧。
+        frame_len: usize,
     },
     /// 长度字段与实际内容不一致。
     BadLength,
@@ -200,7 +201,11 @@ pub fn parse_frame(buf: &[u8], config: &LinkConfig) -> Result<(Frame, usize), Pa
     let actual = buf[total - 2];
     let expected = checksum(body);
     if actual != expected {
-        return Err(ParseError::BadChecksum { expected, actual });
+        return Err(ParseError::BadChecksum {
+            expected,
+            actual,
+            frame_len: total,
+        });
     }
     let control = body[0];
     let address = if addr_len == 1 {

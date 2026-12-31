@@ -3,11 +3,9 @@ use crate::state::{
     MAX_LOGS,
 };
 use iec102_core::asdu::{describe_asdu, StationAddress};
-use iec102_core::ft12::{Frame, LinkConfig};
-use iec102_core::link::{describe_frame, LinkParams, LinkState};
-use iec102_core::session::{
-    CounterPoint, SlaveStation102, StationConfig102, StationEvent102,
-};
+use iec102_core::ft12::{hex, Frame, LinkConfig};
+use iec102_core::link::{describe_frame, LinkParams};
+use iec102_core::session::{CounterPoint, SlaveStation102, StationConfig102, StationEvent102};
 use iec102_core::transport::{FrameConnection, Parity, SerialSettings};
 use serde::Deserialize;
 use std::sync::{Arc, Mutex};
@@ -228,34 +226,32 @@ async fn run_loop(
 
     let link_config = LinkConfig::new(station_config.link.address_len);
     let mut timer = tokio::time::interval(std::time::Duration::from_millis(50));
-    let mut link_state = LinkState::Reset;
 
     loop {
         tokio::select! {
             result = connection.read_frame(&link_config) => {
                 match result {
                     Ok(frame) => {
-                        if frame.header().is_some_and(|(cf, _)| cf.prm && cf.function == 0) {
-                            link_state = LinkState::Available;
-                        }
                         push_log(
                             &app,
                             &shared,
-                            frame_log_entry("rx", &frame, &link_config, &station_config),
+                            frame_log_entry("rx", &frame, connection.last_read_bytes(), &station_config),
                         );
                         if let Some(reply) = station.handle_frame(&frame) {
-                            push_log(
-                                &app,
-                                &shared,
-                                frame_log_entry("tx", &reply, &link_config, &station_config),
-                            );
-                            if let Err(err) = connection.write_frame(&reply, &link_config).await {
-                                push_log(
+                            match connection.write_frame(&reply, &link_config).await {
+                                Ok(bytes) => push_log(
                                     &app,
                                     &shared,
-                                    LogEntry::new("error", format!("写帧失败: {err}")),
-                                );
-                                break;
+                                    frame_log_entry("tx", &reply, &bytes, &station_config),
+                                ),
+                                Err(err) => {
+                                    push_log(
+                                        &app,
+                                        &shared,
+                                        LogEntry::new("error", format!("写帧失败: {err}")),
+                                    );
+                                    break;
+                                }
                             }
                         }
                         handle_station_events(&app, &shared, &mut station);
@@ -302,7 +298,7 @@ async fn run_loop(
         let stats = station.stats();
         let snapshot = if let Ok(mut guard) = shared.lock() {
             guard.link_state = if guard.running {
-                link_state.to_string()
+                station.link_state().to_string()
             } else {
                 "idle".to_string()
             };
@@ -452,13 +448,13 @@ fn describe_transport(transport: &TransportConfig) -> String {
 fn frame_log_entry(
     direction: &str,
     frame: &Frame,
-    link_config: &LinkConfig,
+    bytes: &[u8],
     station_config: &StationConfig102,
 ) -> LogEntry {
     let summary = describe_frame(frame, direction, |asdu| {
         describe_asdu(asdu, station_config.address)
     });
-    LogEntry::with_hex(direction, summary, frame.hex(link_config))
+    LogEntry::with_hex(direction, summary, hex(bytes))
 }
 
 fn reset_state(shared: &Arc<Mutex<SharedState>>) {

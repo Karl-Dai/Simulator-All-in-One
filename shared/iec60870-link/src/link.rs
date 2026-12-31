@@ -66,6 +66,14 @@ const FC_USER_DATA: u8 = 8;
 const FC_NO_DATA: u8 = 9;
 const FC_LINK_STATUS: u8 = 11;
 
+/// 仅固定帧可以复位链路。会话层在子站接受请求后据此发出复位事件。
+pub fn is_reset_link(frame: &Frame) -> bool {
+    matches!(frame, Frame::Fixed { .. })
+        && frame
+            .header()
+            .is_some_and(|(cf, _)| cf.prm && cf.function == FC_RESET_LINK)
+}
+
 /// 101 和 102 的日志共用链路功能码，ASDU 交给各自的应用层描述。
 pub fn describe_frame(
     frame: &Frame,
@@ -240,7 +248,7 @@ impl SlaveLink {
             return Some(self.last_reply.clone().unwrap_or_else(|| self.nak()));
         }
         let reply = match cf.function {
-            FC_RESET_LINK | FC_RESET_FCB => {
+            FC_RESET_LINK | FC_RESET_FCB if matches!(frame, Frame::Fixed { .. }) => {
                 if cf.function == FC_RESET_LINK {
                     self.primary.clear();
                     self.secondary.clear();
@@ -337,7 +345,7 @@ pub struct MasterLink {
     fcb: bool,
     /// 待发送的用户数据。
     tx_queue: VecDeque<Vec<u8>>,
-    /// 最近发出、等待应答的命令或轮询帧,超时时重发。
+    /// 当前唯一等待应答的请求。重发时保留原始控制域。
     last_sent: Option<Frame>,
     /// 已重发次数。
     retries: u32,
@@ -364,41 +372,49 @@ impl MasterLink {
         self.state
     }
 
-    /// 返回是否正在等待命令或轮询应答。
+    /// 是否有尚未完成的请求。
     pub fn waiting_ack(&self) -> bool {
         self.last_sent.is_some()
     }
 
-    /// 生成复位链路帧,并把 FCB 重置为 `true`、等待状态复位。
-    pub fn reset_link(&mut self) -> Frame {
-        self.fcb = true;
-        self.last_acd = false;
-        self.last_sent = None;
-        self.retries = 0;
-        Frame::Fixed {
-            control: primary_control(FC_RESET_LINK, false, false),
-            address: self.params.address,
-        }
+    /// 包括等待链路确认的命令和排队中的命令。
+    pub fn has_pending_commands(&self) -> bool {
+        !self.tx_queue.is_empty() || matches!(self.last_sent, Some(Frame::Variable { .. }))
     }
 
-    /// 生成下一帧:有待发用户数据且已复位时发用户数据,否则请求一级或二级数据。
-    ///
-    /// `Reset` 状态返回复位链路帧;`Busy` 状态返回请求链路状态帧;等待应答时重发上一帧。
+    /// 主动重新建立链路，复位后的第一个计数帧 FCB 为 1。
+    pub fn reset_link(&mut self) -> Frame {
+        self.state = LinkState::Reset;
+        self.last_sent = None;
+        self.poll()
+    }
+
+    /// 所有请求共用一个等待槽。只有新命令和新轮询才翻转 FCB。
     pub fn poll(&mut self) -> Frame {
-        match self.state {
-            LinkState::Reset => self.reset_link(),
+        if let Some(last) = &self.last_sent {
+            return last.clone();
+        }
+        let address = self.params.address;
+        let frame = match self.state {
+            LinkState::Reset => {
+                self.fcb = true;
+                self.last_acd = false;
+                Frame::Fixed {
+                    control: primary_control(FC_RESET_LINK, false, false),
+                    address,
+                }
+            }
             LinkState::Busy => Frame::Fixed {
                 control: primary_control(FC_REQUEST_STATUS, false, false),
-                address: self.params.address,
+                address,
             },
             LinkState::Available => {
-                if let Some(last) = &self.last_sent {
-                    return last.clone();
-                }
-                let frame = if let Some(asdu) = self.tx_queue.pop_front() {
+                let fcb = self.fcb;
+                self.fcb = !fcb;
+                if let Some(asdu) = self.tx_queue.pop_front() {
                     Frame::Variable {
-                        control: primary_control(FC_SEND_CONFIRM, self.fcb, true),
-                        address: self.params.address,
+                        control: primary_control(FC_SEND_CONFIRM, fcb, true),
+                        address,
                         asdu,
                     }
                 } else {
@@ -408,90 +424,88 @@ impl MasterLink {
                         FC_REQUEST_SECONDARY
                     };
                     Frame::Fixed {
-                        control: primary_control(function, self.fcb, true),
-                        address: self.params.address,
+                        control: primary_control(function, fcb, true),
+                        address,
                     }
-                };
-                self.fcb = !self.fcb;
-                self.last_sent = Some(frame.clone());
-                self.retries = 0;
-                frame
+                }
             }
-        }
+        };
+        self.last_sent = Some(frame.clone());
+        self.retries = 0;
+        frame
     }
 
-    /// 处理子站应答,更新链路状态并返回对应事件。
+    /// 只有与当前请求匹配的应答才能结束等待、修改 ACD 和 DFC。
     pub fn handle(&mut self, frame: &Frame) -> MasterEvent {
-        let Some((cf, address)) = frame.header() else {
-            self.last_acd = false;
-            self.last_sent = None;
-            if self.state == LinkState::Reset {
-                self.state = LinkState::Available;
-                return MasterEvent::LinkOk;
-            }
-            return MasterEvent::Ack {
-                acd: false,
-                dfc: false,
+        let Some((request, address)) = self.last_sent.as_ref().and_then(Frame::header) else {
+            return MasterEvent::Unexpected {
+                reason: "没有等待应答的请求".into(),
             };
         };
-        if address != self.params.address {
+        // 单字符确认省略了控制域和地址。
+        let (cf, source) = frame
+            .header()
+            .unwrap_or_else(|| (ControlField::parse(FC_ACK), address));
+        if source != address || cf.prm {
             return MasterEvent::Unexpected {
-                reason: "链路地址不匹配".to_string(),
+                reason: "应答地址或方向不匹配".into(),
             };
         }
-        if cf.prm {
-            return MasterEvent::Unexpected {
-                reason: format!("收到主站方向帧,功能码 {}", cf.function),
-            };
-        }
-        let event = match cf.function {
-            FC_ACK if self.state == LinkState::Reset => MasterEvent::LinkOk,
-            FC_LINK_STATUS if cf.dfc => MasterEvent::LinkBusy,
-            FC_ACK | FC_NO_DATA | FC_LINK_STATUS => MasterEvent::Ack {
-                acd: cf.acd,
-                dfc: cf.dfc,
-            },
-            FC_USER_DATA => {
-                let Frame::Variable { asdu, .. } = frame else {
-                    return MasterEvent::Unexpected {
-                        reason: "用户数据帧缺少 ASDU".to_string(),
-                    };
-                };
-                MasterEvent::Data {
-                    asdu: asdu.clone(),
+        let event = match (request.function, cf.function, frame) {
+            (FC_RESET_LINK, FC_ACK, Frame::Fixed { .. } | Frame::Ack) => MasterEvent::LinkOk,
+            (FC_REQUEST_STATUS, FC_LINK_STATUS, Frame::Fixed { .. }) if cf.dfc => {
+                MasterEvent::LinkBusy
+            }
+            (FC_REQUEST_STATUS, FC_LINK_STATUS, Frame::Fixed { .. })
+            | (FC_SEND_CONFIRM, FC_ACK, Frame::Fixed { .. } | Frame::Ack)
+            | (FC_REQUEST_PRIMARY | FC_REQUEST_SECONDARY, FC_NO_DATA, Frame::Fixed { .. }) => {
+                MasterEvent::Ack {
                     acd: cf.acd,
                     dfc: cf.dfc,
                 }
             }
-            // 否定认可不能将正在等待的请求当作已成功交付。
-            FC_NAK => {
+            (
+                FC_REQUEST_PRIMARY | FC_REQUEST_SECONDARY,
+                FC_USER_DATA,
+                Frame::Variable { asdu, .. },
+            ) => MasterEvent::Data {
+                asdu: asdu.clone(),
+                acd: cf.acd,
+                dfc: cf.dfc,
+            },
+            (_, FC_NAK, _) => {
                 return MasterEvent::Unexpected {
-                    reason: "收到否定认可".to_string(),
+                    reason: "收到否定认可".into(),
                 }
             }
-            other => {
+            _ => {
                 return MasterEvent::Unexpected {
-                    reason: format!("未知子站功能码 {other}"),
+                    reason: format!(
+                        "请求功能码 {} 与应答功能码 {} 不匹配",
+                        request.function, cf.function
+                    ),
                 }
             }
         };
         self.last_sent = None;
         self.last_acd = cf.acd;
-        if cf.dfc {
-            self.state = LinkState::Busy;
-        } else if self.state != LinkState::Reset || cf.function == FC_ACK {
-            self.state = LinkState::Available;
-        }
+        self.state = if cf.dfc {
+            LinkState::Busy
+        } else {
+            LinkState::Available
+        };
         event
     }
 
-    /// 处理超时:等待命令或轮询应答时重发同一帧并保持 FCB 不变;连续超时达到
+    /// 处理超时:重发同一帧并保持 FCB 不变;连续超时达到
     /// `max_retries` 后把状态置回 [`LinkState::Reset`] 并返回 `None`。
     pub fn on_timeout(&mut self) -> Option<Frame> {
         self.last_sent.as_ref()?;
         if self.retries >= self.params.max_retries {
             self.state = LinkState::Reset;
             self.last_sent = None;
+            // 会话层同时终止本轮所有业务，旧命令不得跨复位继续发送。
+            self.tx_queue.clear();
             return None;
         }
         self.retries += 1;

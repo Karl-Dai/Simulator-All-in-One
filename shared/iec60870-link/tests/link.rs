@@ -170,13 +170,7 @@ fn fcb_alternates_and_restarts_at_one_after_reset() {
     // 再次复位后,第一帧的 FCB 重新从 1 开始。
     let reset = m.reset_link();
     let reply = s.handle(&reset).unwrap();
-    assert_eq!(
-        m.handle(&reply),
-        MasterEvent::Ack {
-            acd: false,
-            dfc: false
-        }
-    );
+    assert_eq!(m.handle(&reply), MasterEvent::LinkOk);
 
     m.send_user_data(vec![0x03]);
     let (header, _) = m.poll().header().unwrap();
@@ -189,7 +183,14 @@ fn link_busy_state_then_status_poll() {
     let mut s = slave();
     sync(&mut m, &mut s);
 
-    // FC=11 的链路状态应答设置 DFC，主站改发 FC=9 查询。
+    // 轮询应答置 DFC，主站查询链路状态；忙状态持续时继续查询。
+    m.poll();
+    m.handle(&Frame::Fixed {
+        control: 0x19,
+        address: ADDRESS,
+    });
+    let query = m.poll();
+    assert_eq!(m.on_timeout(), Some(query));
     let busy = Frame::Fixed {
         control: 0x1b,
         address: ADDRESS,

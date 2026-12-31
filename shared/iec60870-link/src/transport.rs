@@ -120,8 +120,9 @@ impl Transport {
 #[derive(Debug)]
 pub struct FrameConnection {
     transport: Transport,
-    /// 接收缓冲区，存放尚未组成完整帧的字节。
+    /// 缓冲区前部保留刚读出的帧，下一次读取时再移除。
     buffer: Vec<u8>,
+    read_len: usize,
     stats: AtomicStats,
     peer: String,
 }
@@ -132,6 +133,7 @@ impl FrameConnection {
         Self {
             transport,
             buffer: Vec::new(),
+            read_len: 0,
             stats: AtomicStats::default(),
             peer,
         }
@@ -194,13 +196,20 @@ impl FrameConnection {
         ))
     }
 
+    /// 刚读出的原始帧，在下一次读取前可直接用于日志。
+    pub fn last_read_bytes(&self) -> &[u8] {
+        &self.buffer[..self.read_len]
+    }
+
     /// 读取一帧。内部维持缓冲区，处理粘包与半包；遇到非法字节时丢弃并计入
     /// `parse_errors` 或 `checksum_errors`。
     pub async fn read_frame(&mut self, config: &LinkConfig) -> io::Result<Frame> {
+        self.buffer.drain(..self.read_len);
+        self.read_len = 0;
         loop {
             match parse_frame(&self.buffer, config) {
                 Ok((frame, used)) => {
-                    self.buffer.drain(..used);
+                    self.read_len = used;
                     self.stats.frames_read.fetch_add(1, Ordering::Relaxed);
                     return Ok(frame);
                 }
@@ -224,27 +233,27 @@ impl FrameConnection {
                         "链路地址域长度只能是 1 或 2",
                     ));
                 }
-                Err(err) => {
-                    // 丢弃一个字节后继续找下一帧。
+                Err(ParseError::BadChecksum { frame_len, .. }) => {
+                    // 数据域中的 E5 等字节不能被当成下一帧。
+                    self.buffer.drain(..frame_len);
+                    self.stats.checksum_errors.fetch_add(1, Ordering::Relaxed);
+                }
+                Err(_) => {
                     self.buffer.drain(..1);
-                    if matches!(err, ParseError::BadChecksum { .. }) {
-                        self.stats.checksum_errors.fetch_add(1, Ordering::Relaxed);
-                    } else {
-                        self.stats.parse_errors.fetch_add(1, Ordering::Relaxed);
-                    }
+                    self.stats.parse_errors.fetch_add(1, Ordering::Relaxed);
                 }
             }
         }
     }
 
-    /// 编码并写出一帧。
-    pub async fn write_frame(&mut self, frame: &Frame, config: &LinkConfig) -> io::Result<()> {
+    /// 编码并写出一帧，返回实际写入的字节供日志复用。
+    pub async fn write_frame(&mut self, frame: &Frame, config: &LinkConfig) -> io::Result<Vec<u8>> {
         let bytes = encode_frame(frame, config).map_err(|e| {
             io::Error::new(io::ErrorKind::InvalidInput, format!("帧编码失败: {e:?}"))
         })?;
         self.write_bytes(&bytes).await?;
         self.stats.frames_written.fetch_add(1, Ordering::Relaxed);
-        Ok(())
+        Ok(bytes)
     }
 
     /// 直接写原始字节，供需要精确控制报文的测试使用。

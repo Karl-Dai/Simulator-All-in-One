@@ -12,8 +12,8 @@ use crate::asdu::{
     decode_asdu102, encode_asdu102, Asdu102, BinaryCounter, InformationObject102, Qcc,
     StationAddress,
 };
-use crate::ft12::{ControlField, Frame, LinkConfig};
-use crate::link::{LinkParams, MasterEvent, MasterLink, SlaveLink};
+use crate::ft12::{Frame, LinkConfig};
+use crate::link::{is_reset_link, LinkParams, MasterEvent, MasterLink, SlaveLink};
 use crate::transport::FrameConnection;
 
 /// 每帧最多上送的计量点数量。
@@ -34,9 +34,6 @@ const CAUSE_ACTIVATION_TERMINATED: u8 = 10;
 const CAUSE_COUNTER_RESPONSE: u8 = 37;
 /// 传送原因：否定确认。
 const CAUSE_NEGATIVE_CONFIRM: u8 = 45;
-
-/// 主站功能码：复位链路。
-const FC_RESET_LINK: u8 = 0;
 
 /// 站点配置。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -156,17 +153,6 @@ struct CounterPointState {
     sequence: u8,
 }
 
-/// 判断是否为复位链路帧。
-fn is_reset_link(frame: &Frame) -> bool {
-    match frame {
-        Frame::Fixed { control, .. } => {
-            let cf = ControlField::parse(*control);
-            cf.prm && cf.function == FC_RESET_LINK
-        }
-        _ => false,
-    }
-}
-
 /// 子站会话。
 pub struct SlaveStation102 {
     config: StationConfig102,
@@ -196,15 +182,19 @@ impl SlaveStation102 {
         }
     }
 
+    pub fn link_state(&self) -> crate::link::LinkState {
+        self.link.state()
+    }
+
     /// 处理一帧，返回需要回给主站的帧；不需要应答时返回 `None`。
     pub fn handle_frame(&mut self, frame: &Frame) -> Option<Frame> {
         self.stats.frames_rx += 1;
-        if is_reset_link(frame) {
-            self.events.push(StationEvent102::LinkReset);
-        }
         // 先让链路层判重:只有新帧的 ASDU 才会入队,重复帧只重发上一次应答。
         // 会话再从链路层取出待处理 ASDU,保证业务只执行一次。
         let reply = self.link.handle(frame);
+        if reply.is_some() && is_reset_link(frame) {
+            self.events.push(StationEvent102::LinkReset);
+        }
         while let Some(asdu) = self.link.take_command() {
             self.stats.asdu_rx += 1;
             self.handle_asdu(&asdu);
@@ -460,10 +450,8 @@ impl MasterStation102 {
             MasterEvent::Data { asdu, .. } => {
                 self.handle_asdu(&asdu);
             }
-            MasterEvent::Unexpected { reason } => {
-                self.stats.errors += 1;
-                self.events.push(MasterEvent102::CommandFailed { reason });
-            }
+            // 无关或迟到的应答不结束当前业务，仍按原定时器重试。
+            MasterEvent::Unexpected { .. } => self.stats.errors += 1,
             _ => {}
         }
     }
@@ -531,8 +519,7 @@ impl MasterStation102 {
     /// 按经过时间推进会话,等待确认超时后重发上一帧。
     ///
     /// 返回 `Some(frame)` 表示需要重发该帧;返回 `None` 表示未到重发时机,或
-    /// 已达到最大重发次数。达到最大重发次数时链路复位,并产生一条命令失败
-    /// 事件,避免链路卡死。
+    /// 已达到最大重发次数。耗尽重试后复位链路，仅在有未完成业务时报告失败。
     pub fn tick(&mut self, elapsed_ms: u64) -> Option<Frame> {
         if !self.link.waiting_ack() {
             self.wait_elapsed_ms = 0;
@@ -543,16 +530,20 @@ impl MasterStation102 {
             return None;
         }
         self.wait_elapsed_ms = 0;
+        let pending = self.link.has_pending_commands() || self.interrogating;
         match self.link.on_timeout() {
             Some(frame) => {
                 self.stats.frames_tx += 1;
                 Some(frame)
             }
             None => {
-                self.interrogating = false;
-                self.events.push(MasterEvent102::CommandFailed {
-                    reason: "等待确认超时".to_string(),
-                });
+                self.stats.errors += 1;
+                if pending {
+                    self.interrogating = false;
+                    self.events.push(MasterEvent102::CommandFailed {
+                        reason: "链路应答超时，未发送的命令已取消".to_string(),
+                    });
+                }
                 None
             }
         }
